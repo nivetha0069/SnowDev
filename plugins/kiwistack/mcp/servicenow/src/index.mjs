@@ -2,8 +2,16 @@
 // stdio transport: one JSON-RPC message per line in, one per line out. Logs go to stderr.
 import { createInterface } from 'node:readline';
 import { createServer } from './server.mjs';
+import { resolveMode, resolveFileRoots } from './modes.mjs';
 
-const server = createServer();
+let mode;
+try {
+  mode = resolveMode();
+} catch (e) {
+  process.stderr.write(`kiwistack-servicenow: ${e.message}\n`);
+  process.exit(2);
+}
+const server = createServer({ mode, files: resolveFileRoots() });
 const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
 
 rl.on('line', async (line) => {
