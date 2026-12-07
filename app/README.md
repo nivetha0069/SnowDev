@@ -91,10 +91,16 @@ override, because an older harness would quietly run the default.
 ### A terminal of your own
 
 Some steps need you at a prompt: `sbx mcp auth firecrawl`, `sbx exec -it <sandbox> codex login --device-auth`,
-`now-sdk install`. The Roles tab has **Open a terminal in the run folder**, and the install card has **Open a terminal
-there** for the developer's folder. Each opens Windows Terminal in a new window (or a PowerShell window where Windows
-Terminal isn't installed; Terminal on macOS). It is a real console with your own rights, apart from the app, so
-interactive commands work. The app doesn't see what you type there.
+`now-sdk install`. The Roles tab has a **Terminal** card: **Open a terminal here** starts PowerShell in the run
+folder, inside the app. It is a real console (a pseudo-terminal from [node-pty](https://github.com/microsoft/node-pty),
+drawn by [xterm.js](https://xtermjs.org)), with your own rights, so interactive commands, colours and Ctrl+C work;
+Ctrl+C copies instead when text is selected, and Ctrl+V pastes. Each story keeps one shell while the app is open, so
+you can go to another tab and come back to it. **End the session** stops it, and closing the app or reloading the
+page stops them all.
+
+On the install card, **Open a terminal there** opens the same terminal in the developer's folder, or moves the
+running one there (`Set-Location`). **In a new window** opens Windows Terminal instead (or a PowerShell window where
+Windows Terminal isn't installed; Terminal on macOS), and a build without node-pty only has that.
 
 ### Installing the developer's build
 
@@ -173,6 +179,11 @@ resolved against the folder you ran the command from.
   `{ ok: false, code, message }`, so harness error codes such as `PRIVATE_DETAIL` or `NOT_SIGNED_OFF` reach the
   screens intact.
 - `renderer/` holds the screens in plain HTML, CSS and JavaScript, with no build step.
+- The Roles tab's terminal runs its shell in the main process with node-pty (`term-open`, `term-write`,
+  `term-resize`, `term-close`); the page draws it with xterm.js from `renderer/vendor/xterm/`, a copy of
+  `@xterm/xterm` and `@xterm/addon-fit` (MIT, licences next to them). xterm.js styles itself with `<style>`
+  elements, which the CSP blocks, so `renderer/term-styles.js` turns their text into constructed stylesheets
+  instead of allowing inline styles. The packager copies node-pty's JavaScript and Windows binaries into the app.
 
 Security:
 
@@ -181,6 +192,7 @@ Security:
   permission requests are refused.
 - Everything the harness returns, including agent output and pages the crawler read, is shown as text and never
   as HTML.
+- The terminal IPC answers only the app's own window, and its shell starts only in a folder that exists.
 
 ## Fonts
 

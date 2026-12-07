@@ -52,6 +52,18 @@ const appOut = join(res, 'app');
 for (const name of ['main.mjs', 'preload.cjs', 'renderer', 'src', 'icons/icon.ico', 'icons/icon.png', 'README.md']) {
   cpSync(join(APP, name), join(appOut, name), { recursive: true });
 }
+// node-pty, for the terminal on the Roles tab: its JavaScript and its prebuilt Windows binaries, without the debug
+// symbols (.pdb, most of its size), sources and tests. Without it the app still runs and opens terminals in a window.
+const PTY = join(ROOT, 'node_modules', 'node-pty');
+if (existsSync(join(PTY, 'prebuilds', 'win32-x64', 'pty.node'))) {
+  const ptyOut = join(appOut, 'node_modules', 'node-pty');
+  const keep = (src) => !/\.(pdb|map)$|\.test\.js$/.test(src);
+  for (const name of ['package.json', 'LICENSE', 'lib', join('prebuilds', 'win32-x64')]) {
+    cpSync(join(PTY, name), join(ptyOut, name), { recursive: true, filter: keep });
+  }
+} else {
+  step('no node-pty here (run npm install): this build has no terminal of its own');
+}
 const { devDependencies, scripts, ...runtimePkg } = pkg;
 writeFileSync(join(appOut, 'package.json'), `${JSON.stringify(runtimePkg, null, 2)}\n`);
 step(`bundling the harness from ${HARNESS}`);

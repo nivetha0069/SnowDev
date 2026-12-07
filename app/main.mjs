@@ -6,6 +6,7 @@
 //   electron . --screenshot DIR  demo mode, capture every screen into DIR as PNG, then quit
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, session, shell } from 'electron';
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -79,7 +80,7 @@ ipcMain.handle('info', wrap(async (b) => ok({
   demo: b.demo,
   demoBase: b.demoBase,
   demoForced: args.demo,
-  features: b.features,
+  features: { ...b.features, pty: Boolean(ptyLib) },
   theme: nativeTheme.themeSource,
   screenshot: Boolean(args.screenshot),
   version: app.getVersion(),
@@ -159,6 +160,48 @@ function openTerminal(dir) {
     launch('x-terminal-emulator', [], opts);
   }
 }
+// ---- the terminal in the app ---------------------------------------------------------------------------------------
+// A real pseudo-terminal (node-pty, on Windows ConPTY) running the person's shell in a folder they chose, so
+// interactive commands work in the app: sbx exec -it, codex login --device-auth, now-sdk install. It runs with the
+// person's own rights, like any terminal. Without node-pty the app offers only the terminal in its own window.
+
+let ptyLib = null;
+try { ptyLib = createRequire(import.meta.url)('node-pty'); } catch { /* no in-app terminal */ }
+const terms = new Map();
+let nextTerm = 1;
+const fromWindow = (e) => win && e.sender === win.webContents;
+const size = (n, max) => Math.max(2, Math.min(max, Math.floor(Number(n)) || 0));
+const ownWindow = (fn) => (e, ...a) => (fromWindow(e) ? fn(e, ...a)
+  : { ok: false, code: 'NOT_ALLOWED', message: 'Only the SnowDev window can use its terminals.' });
+
+ipcMain.handle('term-open', ownWindow(wrap(async (_b, dir, cols, rows) => {
+  if (!ptyLib) return { ok: false, code: 'NO_PTY', message: 'This copy of SnowDev has no terminal of its own; open one in a new window instead.' };
+  if (typeof dir !== 'string' || !existsSync(dir) || !statSync(dir).isDirectory()) return { ok: false, code: 'NO_FOLDER', message: "That folder doesn't exist." };
+  const shell = process.platform === 'win32' ? 'powershell.exe' : process.env.SHELL || '/bin/bash';
+  const p = ptyLib.spawn(shell, process.platform === 'win32' ? ['-NoLogo'] : [], {
+    name: 'xterm-256color', cols: size(cols, 500), rows: size(rows, 200), cwd: dir, env: process.env,
+  });
+  const id = nextTerm++;
+  terms.set(id, p);
+  p.onData((data) => { if (!win?.isDestroyed()) win?.webContents.send('term', { id, type: 'data', data }); });
+  p.onExit(({ exitCode }) => {
+    terms.delete(id);
+    if (!win?.isDestroyed()) win?.webContents.send('term', { id, type: 'exit', code: exitCode });
+  });
+  return ok({ id, shell, dir });
+})));
+ipcMain.on('term-write', (e, id, data) => { if (fromWindow(e)) terms.get(id)?.write(String(data)); });
+ipcMain.on('term-resize', (e, id, cols, rows) => {
+  if (!fromWindow(e)) return;
+  try { terms.get(id)?.resize(size(cols, 500), size(rows, 200)); } catch { /* it has just exited */ }
+});
+ipcMain.handle('term-close', ownWindow(wrap(async (_b, id) => {
+  const p = terms.get(id);
+  if (p) { terms.delete(id); try { p.kill(); } catch { /* already gone */ } }
+  return ok(true);
+})));
+const closeTerminals = () => { for (const p of terms.values()) { try { p.kill(); } catch { /* already gone */ } } terms.clear(); };
+
 ipcMain.handle('open-terminal', wrap(async (_b, path) => {
   if (typeof path !== 'string' || !existsSync(path) || !statSync(path).isDirectory()) return { ok: false, code: 'NO_FOLDER', message: "That folder doesn't exist." };
   if (args.screenshot) return ok(true);
@@ -206,6 +249,8 @@ function createWindow() {
   });
   // Started by a hidden process (the installer), Windows may open the window minimized: bring it up.
   win.once('ready-to-show', () => { win.show(); if (win.isMinimized()) win.restore(); });
+  // A reloaded page has lost its terminals' screens: end their shells rather than leave them running unseen.
+  win.webContents.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) closeTerminals(); });
   win.loadFile(INDEX);
   return win;
 }
@@ -304,6 +349,7 @@ app.on('before-quit', async (e) => {
     if (response === 1) return;
   }
   quitting = true;
+  closeTerminals();
   await backend.close().catch(() => {});
   app.quit();
 });

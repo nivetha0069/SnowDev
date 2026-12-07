@@ -41,6 +41,15 @@ contextBridge.exposeInMainWorld('snowdev', {
   openStoryFile: () => unwrap(ipcRenderer.invoke('open-story-file')),
   showFolder: (path) => unwrap(ipcRenderer.invoke('show-folder', path)),
   openTerminal: (path) => unwrap(ipcRenderer.invoke('open-terminal', path)),
+  termOpen: (dir, cols, rows) => unwrap(ipcRenderer.invoke('term-open', dir, cols, rows)),
+  termWrite: (id, data) => ipcRenderer.send('term-write', id, String(data)),
+  termResize: (id, cols, rows) => ipcRenderer.send('term-resize', id, cols, rows),
+  termClose: (id) => unwrap(ipcRenderer.invoke('term-close', id)),
+  onTerm: (fn) => {
+    const listener = (_e, payload) => fn(payload);
+    ipcRenderer.on('term', listener);
+    return () => ipcRenderer.removeListener('term', listener);
+  },
   copyText: (text) => unwrap(ipcRenderer.invoke('copy-text', String(text))),
 
   // Screenshot mode only: the main process tells the screens which state to show next.
