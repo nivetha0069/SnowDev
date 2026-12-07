@@ -1169,7 +1169,15 @@ function drawLane(board, lane) {
   const [statusText, statusKind] = laneStatus(board, lane);
   const past = board.run.roles[lane.role];
   const finished = s ? s.status === 'finished' : past && past.code === 0 && !past.problems?.length && !past.limited;
-  lane.el.className = `lane${live ? ' running' : ''}${finished ? ' done' : ''}`;
+  const cls = `lane${live ? ' running' : ''}${finished ? ' done' : ''}`;
+  // A lane that changes state gives a small bounce (styles.css, data-flash); not on first draw.
+  if (lane.drawn && lane.el.className !== cls && !state.info?.screenshot) {
+    lane.el.setAttribute('data-flash', '');
+    clearTimeout(lane.flashTimer);
+    lane.flashTimer = setTimeout(() => lane.el.removeAttribute('data-flash'), 600);
+  }
+  lane.el.className = cls;
+  lane.drawn = true;
 
   const agents = laneAgent(board, lane);
   const ranOn = s?.agent || s?.result?.agent || (s ? null : past?.agent) || agents.current;

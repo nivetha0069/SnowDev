@@ -118,14 +118,22 @@ test round, because an older harness would run it as a whole new developer build
 
 ![Stories in the dark theme](screenshots/15-stories-dark.png)
 
-Both themes use deep purple, black and white, with acid lime for what needs you: big headings and numbers, purple hero cards with a slow iridescent
-glow behind the page, and the Claude and Codex marks faded into the background. The dark theme is the default; the
+Both themes use deep purple, black and white, with acid lime for what needs you and mandarin for what is running: big
+headings and numbers, flat colour with a coarse sand grain over it, solid cards, flat violet hero cards, and a few
+big flat shapes behind the pages, like a year-in-review poster. Nothing glows or blurs.
+
+The screens answer the cursor (`renderer/pointer.js`): the shapes behind the page drift a little with it, the card
+or lane under it shows a flat disc a shade lighter that follows it, and story rows lean towards it on a hard ledge.
+A running role has a mandarin strip marching along the top of its lane, and a lane that changes state gives a small
+bounce. With reduced motion turned on in Windows the shapes and rows stay still and nothing animates.
+
+The dark theme is the default; the
 light one is white with deep purple. Choose one under Settings, Appearance, or choose "Same as Windows" to follow
 the colour mode in Windows settings. The choice is saved in the app's own preferences and also sets the window's
 title bar.
 
-Each role on the Roles screen shows the mark of the agent it runs (Claude Code or Codex). The SnowDev mark in the sidebar (`renderer/img/snowdev.svg`) is the app's own: three woven loops around a
-lime spark that doubles as a snowflake. The same mark on its tile is the window and taskbar icon (`icons/`: `icon.svg` is
+Each role on the Roles screen shows the mark of the agent it runs (Claude Code or Codex). The SnowDev mark in the sidebar (`renderer/img/snowdev.svg`) is the app's own: a leaping
+gazelle in heat colours with lime horns. The same mark on its tile is the window and taskbar icon (`icons/`: `icon.svg` is
 the source, and `icons/render-icon.cjs` says how to remake `icon.png` and `icon.ico` from it).
 
 ## Demo mode

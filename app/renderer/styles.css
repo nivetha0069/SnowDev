@@ -1,5 +1,5 @@
 /* SnowDev. Deep purple, black and white, in the manner of a year-in-review story deck: rounded story cards, huge
-   numbers, pill labels and a soft purple glow on the cards that matter most.
+   numbers, pill labels, flat colour and sand grain (the wrapped section near the end).
    Type: JetBrains Mono for headlines, numbers, names and output; Inter for reading. Both SIL OFL, in fonts/.
    Purple means ready or done, acid lime means it needs you (and lights the big numbers), red means a problem. */
 
@@ -131,8 +131,8 @@ p { margin: 0 0 10px; }
 .brand { display: grid; grid-template-columns: 48px 1fr; column-gap: 12px; align-items: center; padding: 0 6px 24px; }
 /* SnowDev's own mark (img/snowdev.svg): a leaping gazelle, on a deep purple tile */
 .brand-mark { grid-row: span 2; width: 48px; height: 48px; border-radius: 14px; position: relative;
-  background: url("img/snowdev.svg") center / 40px no-repeat, radial-gradient(80% 80% at 30% 20%, var(--p-500), var(--p-800) 70%, var(--p-950));
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 8px 24px -8px rgba(198, 244, 50, 0.35); }
+  background: url("img/snowdev.svg") center / 40px no-repeat, var(--p-800);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
 .brand-name { font: 800 21px/1.05 var(--mono); letter-spacing: -0.03em; }
 .brand-sub { font-size: 12px; color: var(--side-dim); }
 
@@ -480,115 +480,83 @@ details.edit[open] > summary { margin-bottom: 14px; }
   .run-row > div:nth-child(3) { display: none; }
 }
 
-/* ==== mystique ======================================================================================================
-   What makes a year-in-review deck feel like a night out: a slow purple aurora behind everything, film grain, smoked
-   glass cards, an iridescent sheen on the hero cards that fades to black, glowing numbers, and a blurred stack of
-   tilted cards behind each headline. All purple: violet, indigo, orchid and lavender, with white light. */
+/* ==== wrapped =======================================================================================================
+   Flat colour and sand grain, like a year-in-review poster: no glow, no blur, no shimmer, no glass. Big flat shapes in
+   the brand colours sit behind the pages and drift a little with the cursor; a coarse grain over everything gives the
+   colour its texture. Cards are solid. Under the cursor a card shows a flat disc a shade lighter than itself, and story
+   rows lean towards the cursor and stand on a hard ledge. renderer/pointer.js feeds the cursor in (--px, --py on the
+   page; --mx, --my and data-lit on the card under it). */
+
+@property --blob-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
 
 :root {
-  --holo:
-    radial-gradient(28% 38% at 26% 18%, rgba(255, 255, 255, 0.55) 0%, transparent 70%),
-    radial-gradient(55% 75% at 12% 0%, #c4b5fd 0%, transparent 62%),
-    radial-gradient(50% 70% at 78% 4%, #a21caf 0%, transparent 66%),
-    radial-gradient(60% 80% at 52% 38%, #6d28d9 0%, transparent 70%),
-    radial-gradient(45% 65% at 96% 52%, #4338ca 0%, transparent 72%);
-  --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-  --aurora-opacity: 0.38;
-  --glass: rgba(255, 255, 255, 0.9);
-  --glass-line: rgba(85, 33, 181, 0.14);
-  --glow-text: rgba(109, 50, 224, 0.35);
+  /* sand: grey fractal noise, blended as an overlay so it lightens and darkens the colour under it */
+  --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.72' numOctaves='3' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/><feComponentTransfer><feFuncR type='linear' slope='3' intercept='-1'/><feFuncG type='linear' slope='3' intercept='-1'/><feFuncB type='linear' slope='3' intercept='-1'/></feComponentTransfer></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  --grain-opacity: 0.3;
+  --blob: #ebe4fb;
+  --ledge: var(--p-600);
+  --violet: #7c3aed;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
-    --aurora-opacity: 0.6;
-    --glass: rgba(20, 11, 40, 0.86);
-    --glass-line: rgba(255, 255, 255, 0.08);
-    --glow-text: rgba(196, 181, 253, 0.55);
-  }
+  :root { --grain-opacity: 0.32; --blob: #1c1133; --ledge: var(--p-500); }
 }
 
-/* the aurora and the grain */
+/* the shapes: a mandarin sun in the top corner and a violet moon at the bottom, far back; a lime dot and a lime ring
+   nearer; each moving its own way. They stay clear of the headlines, which run the width of the page. */
+body::before, .shell::before {
+  content: ""; position: fixed; inset: 0; pointer-events: none;
+  transition: translate 0.9s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
 body::before {
-  content: ""; position: fixed; inset: -25%; z-index: 0; pointer-events: none; opacity: var(--aurora-opacity);
+  z-index: 0;
   background:
-    radial-gradient(30% 35% at 70% 20%, #6d28d9 0%, transparent 70%),
-    radial-gradient(28% 32% at 30% 75%, #a21caf 0%, transparent 70%),
-    radial-gradient(35% 40% at 85% 80%, #4338ca 0%, transparent 70%),
-    radial-gradient(25% 30% at 45% 40%, #3d1a7d 0%, transparent 70%);
-  filter: blur(70px);
-  animation: aurora 38s ease-in-out infinite alternate;
-  will-change: transform;
+    radial-gradient(circle 150px at calc(100% - 8px) 0, var(--mandarin) 0 99.5%, transparent 100%),
+    radial-gradient(circle 300px at 34% calc(100% + 150px), var(--violet) 0 99.5%, transparent 100%);
+  translate: calc(var(--px, 0) * -26px) calc(var(--py, 0) * -20px);
+}
+.shell::before {
+  z-index: -1;
+  background:
+    radial-gradient(circle 18px at calc(100% - 230px) 40px, var(--lime) 0 98%, transparent 100%),
+    radial-gradient(circle 70px at 27% calc(100% - 150px), transparent 0 52px, var(--lime) 53px 69px, transparent 70px);
+  translate: calc(var(--px, 0) * 40px) calc(var(--py, 0) * 32px);
 }
 body::after {
-  content: ""; position: fixed; inset: 0; z-index: 3; pointer-events: none; opacity: 0.06; mix-blend-mode: overlay;
-  background-image: var(--grain);
-}
-@keyframes aurora {
-  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
-  50% { transform: translate3d(-4%, 3%, 0) rotate(8deg) scale(1.08); }
-  100% { transform: translate3d(3%, -2%, 0) rotate(-6deg) scale(1.02); }
+  content: ""; position: fixed; inset: 0; z-index: 3; pointer-events: none;
+  opacity: var(--grain-opacity); mix-blend-mode: overlay; background-image: var(--grain);
 }
 .shell { position: relative; z-index: 1; }
-.side { background: radial-gradient(120% 45% at 0% 100%, rgba(109, 50, 224, 0.38), transparent 70%), var(--side); }
+.side { position: relative; z-index: 1; }
 
-/* smoked glass */
-.card, .run-row, .lane, .criterion, .tabs, .back, .toggle, .choice {
-  background-color: var(--glass);
-  border-color: var(--glass-line);
+/* solid cards; under the cursor a flat disc, a shade lighter, grows in and follows */
+.card:not(.next):not(.summary), .run-row, .lane, .criterion {
+  background-image: radial-gradient(circle var(--blob-r) at var(--mx, 50%) var(--my, 50%), var(--blob) 0 99%, transparent 100%);
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.22s ease, border-color 0.22s ease, --blob-r 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.card, .run-row, .lane, .criterion { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
-.run-row, .lane { transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease; }
-.run-row:hover { transform: translateY(-3px); border-color: var(--p-500); box-shadow: 0 18px 50px -18px rgba(109, 50, 224, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.08); }
-.lane.running { box-shadow: 0 0 0 1px var(--p-500), 0 20px 60px -20px rgba(109, 50, 224, 0.8); }
+.card[data-lit], .run-row[data-lit], .lane[data-lit], .criterion[data-lit] { --blob-r: 120px; }
 
-/* iridescent hero cards: the sheen at the top fades into deep purple, then black */
+/* story rows lean towards the cursor and stand on a hard ledge */
+.run-row { transform: perspective(900px) rotateX(0deg) rotateY(0deg); }
+.run-row:hover {
+  border-color: var(--ledge);
+  transform: perspective(900px) rotateX(calc(var(--ty, 0) * -2.5deg)) rotateY(calc(var(--tx, 0) * 2.5deg)) translateY(-4px);
+  box-shadow: 0 6px 0 var(--ledge);
+}
+.run-row:active { transform: perspective(900px) translateY(0); box-shadow: 0 0 0 var(--ledge); }
+
+/* hero cards and the sign-off bar: one flat violet block with a mandarin sun in the corner, and heavy grain */
 .card.next, .card.summary, .signbar { position: relative; overflow: hidden; isolation: isolate;
-  background: linear-gradient(180deg, transparent 0%, rgba(14, 7, 30, 0.35) 45%, #0e0720 100%), var(--holo), #1b0b3f; }
+  background: radial-gradient(circle 150px at calc(100% + 30px) calc(100% + 40px), var(--mandarin) 0 99.5%, transparent 100%), var(--p-600); }
 .card.next::after, .card.summary::after, .signbar::after {
-  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0.22; mix-blend-mode: overlay; background-image: var(--grain);
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0.45; mix-blend-mode: overlay; background-image: var(--grain);
 }
 .signbar { overflow: visible; }
 
-/* glowing numbers */
-.next-num, .ring span {
-  background: linear-gradient(180deg, #ffffff 35%, #d4c7ff 75%, #a78bfa 100%);
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-  filter: drop-shadow(0 0 22px rgba(196, 181, 253, 0.55));
-}
+/* flat numbers and headline: no gradient text, no glow */
+.next-num, .ring span { background: none; color: var(--lime); }
 .next-num { font-size: 104px; }
-
-/* the second line of a headline shimmers */
-h1 .accent {
-  background: linear-gradient(100deg, #6d32e0 0%, #a21caf 25%, #c4b5fd 50%, #6d32e0 75%, #a21caf 100%);
-  background-size: 220% 100%;
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-  filter: drop-shadow(0 0 18px var(--glow-text));
-  animation: shimmer 9s linear infinite;
-}
-@media (prefers-color-scheme: dark) {
-  h1 .accent { background-image: linear-gradient(100deg, #c4b5fd 0%, #ffffff 22%, #a78bfa 45%, #e9a8ff 68%, #c4b5fd 100%); }
-}
-@keyframes shimmer { to { background-position: -220% 0; } }
-h1 { text-shadow: 0 0 40px var(--glow-text); }
-
-/* behind each headline, the two agents' marks melt into the aurora: Claude's spark over Codex's knot, cut out of
-   the same iridescent purple, blurred at the edges and blended into what is behind them */
-.main { overflow-x: hidden; }
-.page { position: relative; isolation: isolate; }
-.page::before, .page::after {
-  content: ""; position: absolute; z-index: -1; pointer-events: none;
-  background: var(--holo), #3d1a7d;
-  -webkit-mask: var(--mark) center / contain no-repeat; mask: var(--mark) center / contain no-repeat;
-  mix-blend-mode: screen; filter: blur(1.5px) drop-shadow(0 0 30px rgba(162, 28, 175, 0.6));
-}
-.page::before { --mark: url("img/openai.svg"); width: 230px; height: 230px; top: 6px; right: 150px; transform: rotate(-12deg); opacity: 0.42; filter: blur(5px); }
-.page::after { --mark: url("img/claude.svg"); width: 250px; height: 250px; top: 40px; right: 28px; transform: rotate(10deg); opacity: 0.6; animation: drift 14s ease-in-out infinite alternate; will-change: transform; }
-@keyframes drift { to { transform: rotate(22deg) translate(-10px, 8px) scale(1.04); } }
-@media (prefers-color-scheme: light) {
-  .page::before, .page::after { mix-blend-mode: multiply; }
-  .page::before { opacity: 0.22; }
-  .page::after { opacity: 0.32; }
-}
+h1 .accent { color: var(--mandarin-deep); }
+@media (prefers-color-scheme: dark) { h1 .accent { color: var(--mandarin); } }
 
 /* which agent a role runs, with its mark */
 .agent { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; font: 700 11px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.07em; color: var(--ink-2); background: var(--accent-soft); padding: 6px 12px 6px 8px; border-radius: 999px; }
@@ -596,20 +564,32 @@ h1 { text-shadow: 0 0 40px var(--glow-text); }
 .agent[data-agent="claude"] .agent-logo { --mark: url("img/claude.svg"); }
 .agent[data-agent="codex"] .agent-logo { --mark: url("img/openai.svg"); }
 
-/* sheen on the number tiles and the role avatars */
-.run-num, .avatar, .brand-mark { position: relative; overflow: hidden; }
-.run-num::after, .avatar::before {
-  content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
-  background: radial-gradient(60% 50% at 25% 15%, rgba(255, 255, 255, 0.45), transparent 70%), radial-gradient(70% 60% at 90% 100%, rgba(162, 28, 175, 0.45), transparent 70%);
-  mix-blend-mode: soft-light;
+/* a role at work: a strip of mandarin and ink marches along the top of its lane */
+.lane { position: relative; }
+.lane.running::before {
+  content: ""; position: absolute; top: 0; left: 0; right: 0; height: 6px; pointer-events: none;
+  background: repeating-linear-gradient(-45deg, var(--mandarin) 0 9px, var(--mandarin-ink) 9px 18px);
+  background-size: 25.46px 100%; animation: march 0.9s linear infinite;
 }
-.avatar { overflow: visible; }
-.run-num { box-shadow: 0 10px 30px -10px var(--stage-color, #6d32e0); }
+@keyframes march { to { background-position: 25.46px 0; } }
+.lane.running .avatar { animation: bob 1.6s ease-in-out infinite; }
+@keyframes bob { 50% { transform: translateY(-3px); } }
 
+/* when a role changes state, its lane and its label give a small bounce */
+.lane[data-flash] { animation: lane-pop 0.5s cubic-bezier(0.2, 1.5, 0.4, 1); }
+.lane[data-flash] .lane-title .chip { animation: chip-pop 0.5s cubic-bezier(0.2, 1.8, 0.4, 1); }
+@keyframes lane-pop { from { transform: scale(0.985); } }
+@keyframes chip-pop { from { transform: scale(0.7); } }
+
+/* tabs and the side bar answer the cursor too */
+.tabs button, .nav button { transition: background-color 0.18s ease, color 0.18s ease, transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.tabs button:hover:not([aria-selected="true"]) { background: var(--accent-soft); }
+.nav button:hover { transform: translateX(3px); }
 
 @media (prefers-reduced-motion: reduce) {
-  body::before, h1 .accent, .page::after { animation: none !important; }
+  body::before, .shell::before { translate: none; }
   .run-row:hover { transform: none; }
+  .nav button:hover { transform: none; }
 }
 
 /* ==== buttons that feel like buttons ================================================================================
@@ -677,11 +657,7 @@ h1 { text-shadow: 0 0 40px var(--glow-text); }
   .chip.note, .needs-you, .mark.note, .tabs button[aria-selected="true"], .questions li::before { box-shadow: inset 0 0 0 1.5px var(--p-950); }
 }
 
-.next-num, .ring span {
-  background-image: linear-gradient(180deg, #ffffff 25%, #ecffb0 62%, var(--lime) 100%);
-  filter: drop-shadow(0 0 22px rgba(198, 244, 50, 0.35));
-}
-.ring::after { background: linear-gradient(90deg, var(--lime) calc(var(--p, 0) * 1%), rgba(255, 255, 255, 0.18) 0); box-shadow: 0 0 14px rgba(198, 244, 50, 0.45); }
+.ring::after { background: linear-gradient(90deg, var(--lime) calc(var(--p, 0) * 1%), rgba(255, 255, 255, 0.18) 0); }
 
 .card.next .btn.primary, .summary .btn.primary, .signbar .btn.gold {
   background: var(--lime); border-color: #000; color: var(--lime-edge); box-shadow: 0 4px 0 #000;
@@ -722,7 +698,7 @@ h1 { text-shadow: 0 0 40px var(--glow-text); }
 /* ==== mandarin ======================================================================================================
    The second contrast colour, a bright mandarin orange. Lime is what needs you; mandarin is what is happening now and
    what to keep an eye on: a role running, a role that ran out of tokens, a checker that isn't independent. It also
-   warms the aurora and the headline shimmer, and Claude's mark wherever a lane says which agent it runs on. Near-black
+   colours the headline's second line, the sun behind the pages, and Claude's mark wherever a lane says which agent it runs on. Near-black
    text on it, like the lime. */
 
 :root { --mandarin: #ff8a1f; --mandarin-hi: #ffa64d; --mandarin-deep: #e86a00; --mandarin-ink: #0b0614; --warn-soft: #fff1e3; --warn-ink: #b34d00; }
@@ -732,7 +708,7 @@ h1 { text-shadow: 0 0 40px var(--glow-text); }
 .chip.run { background: var(--mandarin); color: var(--mandarin-ink); }
 .chip.run::before { background: var(--mandarin-ink); }
 .count.live { background: var(--mandarin); color: var(--mandarin-ink); }
-.lane.running { border-color: var(--mandarin); box-shadow: 0 0 0 1px var(--mandarin), 0 20px 60px -22px rgba(255, 138, 31, 0.7); }
+.lane.running { border-color: var(--mandarin); box-shadow: 0 0 0 1px var(--mandarin); }
 
 /* keep an eye on it */
 .chip.warn { background: var(--mandarin); color: var(--mandarin-ink); }
@@ -745,24 +721,6 @@ h1 { text-shadow: 0 0 40px var(--glow-text); }
 /* Claude's mark in mandarin, Codex's stays purple */
 .agent[data-agent="claude"] .agent-logo { background: var(--mandarin-deep); }
 @media (prefers-color-scheme: dark) { .agent[data-agent="claude"] .agent-logo { background: var(--mandarin); } }
-
-/* a warm ember in the aurora and on the hero cards */
-body::before {
-  background:
-    radial-gradient(30% 35% at 70% 20%, #6d28d9 0%, transparent 70%),
-    radial-gradient(28% 32% at 30% 75%, #a21caf 0%, transparent 70%),
-    radial-gradient(35% 40% at 85% 80%, #4338ca 0%, transparent 70%),
-    radial-gradient(18% 22% at 92% 8%, rgba(255, 138, 31, 0.75) 0%, transparent 70%),
-    radial-gradient(25% 30% at 45% 40%, #3d1a7d 0%, transparent 70%);
-}
-.card.next, .card.summary, .signbar {
-  background: linear-gradient(180deg, transparent 0%, rgba(14, 7, 30, 0.35) 45%, #0e0720 100%),
-    radial-gradient(26% 46% at 100% 0%, rgba(255, 138, 31, 0.55) 0%, transparent 72%), var(--holo), #1b0b3f;
-}
-h1 .accent { background-image: linear-gradient(100deg, #6d32e0 0%, #a21caf 22%, #ff8a1f 40%, #c4b5fd 58%, #6d32e0 78%, #a21caf 100%); }
-@media (prefers-color-scheme: dark) {
-  h1 .accent { background-image: linear-gradient(100deg, #c4b5fd 0%, #ffffff 20%, #ffa64d 38%, #a78bfa 58%, #e9a8ff 76%, #c4b5fd 100%); }
-}
 
 /* what a role's last run used: time, tokens, and the list price or "no price" */
 .usage { margin: 10px 0 0; font: 500 12px/1.5 var(--mono); color: var(--ink-2); }
@@ -777,6 +735,6 @@ h1 .accent { background-image: linear-gradient(100deg, #6d32e0 0%, #a21caf 22%, 
 .term-slot:empty { display: none; }
 .term-slot { margin-top: 14px; }
 .term-host { height: 340px; padding: 10px 4px 10px 12px; background: #0b0614; border: 1px solid #000; border-radius: 12px;
-  box-shadow: inset 0 0 0 1px rgba(198, 244, 50, 0.12), 0 4px 0 #000; overflow: hidden; resize: vertical; min-height: 160px; }
+  box-shadow: 0 4px 0 #000; overflow: hidden; resize: vertical; min-height: 160px; }
 .term-inner { height: 100%; }
 .term-host .xterm-viewport { background: transparent !important; }
