@@ -46,7 +46,8 @@ light one is white with deep purple. Choose one under Settings, Appearance, or c
 the colour mode in Windows settings. The choice is saved in the app's own preferences and also sets the window's
 title bar.
 
-Each role on the Roles screen shows the mark of the agent it runs (Claude Code or Codex).
+Each role on the Roles screen shows the mark of the agent it runs (Claude Code or Codex). The SnowDev mark in the sidebar (`renderer/img/snowdev.svg`) is the app's own: three woven loops around a
+lime spark that doubles as a snowflake.
 
 ## Demo mode
 
