@@ -5,10 +5,16 @@
   "description": "A pstack-style agent stack for ServiceNow development.",
   "license": "MIT",
   "type": "module",
+  "workspaces": [
+    "app"
+  ],
   "scripts": {
-    "test": "npm --prefix plugins/kiwistack/mcp/servicenow test && node tools/build-skills-edition.mjs --check && node tools/lint-skills.mjs && node --test harness/test/",
+    "test": "npm --prefix plugins/kiwistack/mcp/servicenow test && node tools/build-skills-edition.mjs --check && node tools/lint-skills.mjs && node --test harness/test/ && node --test app/test/",
     "lint": "node tools/lint-skills.mjs",
     "spike": "node tools/spike-ux-roundtrip.mjs",
-    "harness": "node harness/cli.mjs"
+    "harness": "node harness/cli.mjs",
+    "app": "npm start --workspace=app --",
+    "app:demo": "npm run demo --workspace=app",
+    "app:screenshots": "npm run screenshots --workspace=app"
   }
 }

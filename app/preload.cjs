@@ -1,0 +1,43 @@
+// The only bridge between the screens and the harness: a small window.snowdev API over IPC. Every call resolves
+// { ok, value } or { ok: false, code, message }, never rejects: an Error crossing the context bridge loses its code,
+// so the renderer turns a failure into an Error itself (renderer/app.js, `api`).
+const { contextBridge, ipcRenderer } = require('electron');
+
+const unwrap = (promise) => promise;
+
+const call = (name, ...args) => unwrap(ipcRenderer.invoke('harness', name, args));
+
+contextBridge.exposeInMainWorld('snowdev', {
+  info: () => unwrap(ipcRenderer.invoke('info')),
+  setDemo: (on) => unwrap(ipcRenderer.invoke('set-demo', Boolean(on))),
+
+  loadSettings: () => call('loadSettings'),
+  saveSettings: (partial) => call('saveSettings', partial),
+  checkSetup: () => call('checkSetup'),
+  applyFix: (id) => call('applyFix', id),
+  createRun: (opts) => call('createRun', opts),
+  listRuns: () => call('listRuns'),
+  readRun: (slug) => call('readRun', slug),
+  readRunFile: (slug, name) => call('readRunFile', slug, name),
+  checkCrawlBrief: (slug, opts) => call('checkCrawlBrief', slug, opts),
+  readAcceptance: (slug) => call('readAcceptance', slug),
+  saveAcceptance: (slug, text) => call('saveAcceptance', slug, text),
+  signOff: (slug, opts) => call('signOff', slug, opts),
+
+  startRole: (slug, role) => unwrap(ipcRenderer.invoke('start-role', slug, role)),
+  stopRole: (slug, role) => unwrap(ipcRenderer.invoke('stop-role', slug, role)),
+  roleSessions: (slug) => unwrap(ipcRenderer.invoke('role-sessions', slug)),
+  onRole: (fn) => {
+    const listener = (_e, payload) => fn(payload);
+    ipcRenderer.on('role', listener);
+    return () => ipcRenderer.removeListener('role', listener);
+  },
+
+  pickFolder: (opts) => unwrap(ipcRenderer.invoke('pick-folder', opts || {})),
+  openStoryFile: () => unwrap(ipcRenderer.invoke('open-story-file')),
+  showFolder: (path) => unwrap(ipcRenderer.invoke('show-folder', path)),
+
+  // Screenshot mode only: the main process tells the screens which state to show next.
+  onScreenshotStep: (fn) => ipcRenderer.on('screenshot-step', (_e, step) => fn(step)),
+  screenshotReady: (msg) => ipcRenderer.send('screenshot-ready', msg),
+});

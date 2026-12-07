@@ -1,0 +1,18 @@
+// The screens --screenshot captures, in order. The renderer (renderer/app.js, SCREENSHOT_ACTIONS) knows each action.
+import { DEMO_HOST } from './demo.mjs';
+
+export const SCREENSHOT_STEPS = [
+  { name: '01-setup-check', action: 'setup' },
+  { name: '02-settings', action: 'settings' },
+  { name: '03-new-story', action: 'new-story' },
+  { name: '04-stories', action: 'stories' },
+  { name: '05-run-overview', action: 'run-overview' },
+  { name: '06-crawl-brief', action: 'crawl-brief' },
+  { name: '07-crawl-brief-refused', action: 'crawl-brief-refused', text: `Tried on ${DEMO_HOST} last week.` },
+  { name: '08-sign-off', action: 'sign-off' },
+  { name: '09-sign-off-empty', action: 'sign-off-empty' },
+  { name: '10-board-running', action: 'board-running' },
+  { name: '11-board-refusal', action: 'board-refusal' },
+  { name: '12-board-finished', action: 'board-finished' },
+  { name: '13-setup-fixed', action: 'setup-fixed' },
+];

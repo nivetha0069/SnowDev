@@ -1,0 +1,242 @@
+// SnowDev desktop app, main process. All logic is the harness's (harness/API.md); this file opens the window, keeps
+// the renderer locked down, and passes calls over IPC to src/backend.mjs.
+//
+//   electron .                   the real harness, on this machine's settings
+//   electron . --demo            demo mode: a temporary home and app repo, and a fake sbx (src/demo.mjs)
+//   electron . --screenshot DIR  demo mode, capture every screen into DIR as PNG, then quit
+import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell } from 'electron';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createBackend } from './src/backend.mjs';
+import { SCREENSHOT_STEPS } from './src/screenshot-steps.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const INDEX = join(HERE, 'renderer', 'index.html');
+
+function parseArgs(argv) {
+  const out = { demo: false, screenshot: null };
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--demo') out.demo = true;
+    else if (argv[i] === '--screenshot') out.screenshot = argv[++i] || 'screenshots';
+    else if (argv[i].startsWith('--screenshot=')) out.screenshot = argv[i].slice('--screenshot='.length);
+  }
+  if (out.screenshot) {
+    // npm runs workspace scripts from app/; a relative folder means relative to where the person typed the command.
+    out.screenshot = resolve(process.env.INIT_CWD || process.cwd(), out.screenshot);
+    out.demo = true;
+  }
+  return out;
+}
+
+const args = parseArgs(process.argv.slice(1));
+
+// ---- preferences: the demo toggle lives here, not in harness.json, whose keys the harness checks ------------------
+
+const prefsFile = () => join(app.getPath('userData'), 'prefs.json');
+function readPrefs() {
+  try { return JSON.parse(readFileSync(prefsFile(), 'utf8')); } catch { return {}; }
+}
+function writePrefs(p) {
+  mkdirSync(dirname(prefsFile()), { recursive: true });
+  writeFileSync(prefsFile(), JSON.stringify({ ...readPrefs(), ...p }, null, 2));
+}
+
+// ---- backend -----------------------------------------------------------------------------------------------------
+
+let win = null;
+let backend = null;
+let ready = null;
+const send = (event, payload) => { if (win && !win.isDestroyed()) win.webContents.send(event, payload); };
+
+function startBackend(demo) {
+  ready = (async () => {
+    if (backend) await backend.close();
+    backend = null;
+    backend = await createBackend({ demo, send, demoOptions: args.screenshot ? { delay: 350 } : {} });
+    return backend;
+  })();
+  return ready;
+}
+
+const wrap = (fn) => async (_e, ...a) => {
+  try {
+    return await fn(await ready, ...a);
+  } catch (e) {
+    return { ok: false, code: e?.code || 'ERROR', message: e?.message || String(e) };
+  }
+};
+const ok = (value) => ({ ok: true, value });
+
+ipcMain.handle('info', wrap(async (b) => ok({
+  demo: b.demo,
+  demoBase: b.demoBase,
+  demoForced: args.demo,
+  screenshot: Boolean(args.screenshot),
+  version: app.getVersion(),
+  platform: process.platform,
+})));
+ipcMain.handle('harness', wrap((b, name, callArgs) => b.call(String(name), Array.isArray(callArgs) ? callArgs : [])));
+ipcMain.handle('start-role', wrap((b, slug, role) => b.startRole(String(slug), String(role))));
+ipcMain.handle('stop-role', wrap((b, slug, role) => b.stopRole(String(slug), String(role))));
+ipcMain.handle('role-sessions', wrap(async (b, slug) => ok(b.roleSessions(String(slug)))));
+ipcMain.handle('set-demo', wrap(async (b, on) => {
+  if (args.demo) return { ok: false, code: 'DEMO_FORCED', message: 'The app was started with --demo, so demo mode stays on until you restart it without that.' };
+  if (b.runningCount() && Boolean(on) !== b.demo) return { ok: false, code: 'ROLES_RUNNING', message: 'Stop the roles that are running first.' };
+  writePrefs({ demo: Boolean(on) });
+  await startBackend(Boolean(on));
+  setTimeout(() => win?.webContents.reload(), 50);
+  return ok(Boolean(on));
+}));
+ipcMain.handle('pick-folder', wrap(async (_b, opts = {}) => {
+  const start = typeof opts.defaultPath === 'string' && existsSync(opts.defaultPath) ? opts.defaultPath : undefined;
+  const r = await dialog.showOpenDialog(win, { title: String(opts.title || 'Choose a folder'), defaultPath: start, properties: ['openDirectory', 'createDirectory'] });
+  return ok(r.canceled ? null : r.filePaths[0]);
+}));
+ipcMain.handle('open-story-file', wrap(async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Open a story', properties: ['openFile'],
+    filters: [{ name: 'Stories', extensions: ['md', 'txt'] }, { name: 'All files', extensions: ['*'] }],
+  });
+  if (r.canceled) return ok(null);
+  const file = r.filePaths[0];
+  if (statSync(file).size > 2 * 1024 * 1024) return { ok: false, code: 'TOO_BIG', message: 'That file is over 2 MB; a story should be much shorter.' };
+  return ok({ name: file.split(/[\\/]/).pop(), text: readFileSync(file, 'utf8') });
+}));
+ipcMain.handle('show-folder', wrap(async (_b, path) => {
+  if (typeof path !== 'string' || !existsSync(path) || !statSync(path).isDirectory()) return { ok: false, code: 'NO_FOLDER', message: "That folder doesn't exist." };
+  const err = await shell.openPath(path);
+  return err ? { ok: false, code: 'OPEN_FAILED', message: err } : ok(true);
+}));
+
+// ---- window and lockdown -----------------------------------------------------------------------------------------
+
+function lockDown() {
+  // No remote content: only the app's own files load.
+  session.defaultSession.webRequest.onBeforeRequest((details, cb) => {
+    cb({ cancel: !/^(file|devtools):/i.test(details.url) });
+  });
+  session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+  app.on('web-contents-created', (_e, contents) => {
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    contents.on('will-navigate', (e, url) => { if (url !== pathToFileURL(INDEX).href) e.preventDefault(); });
+    contents.on('will-attach-webview', (e) => e.preventDefault());
+  });
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1280,
+    height: 860,
+    minWidth: 980,
+    minHeight: 640,
+    title: 'SnowDev',
+    backgroundColor: '#f5f3ee',
+    show: false,
+    webPreferences: {
+      preload: join(HERE, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      spellcheck: true,
+    },
+  });
+  win.once('ready-to-show', () => win.show());
+  win.loadFile(INDEX);
+  return win;
+}
+
+function menu() {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: 'File', submenu: [{ role: 'quit', label: 'Quit SnowDev' }] },
+    { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
+    { label: 'View', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] },
+  ]));
+}
+
+// ---- screenshot mode ---------------------------------------------------------------------------------------------
+
+async function runScreenshots(dir) {
+  const errors = [];
+  win.webContents.on('console-message', (e) => {
+    if (e.level === 'error') errors.push(`${e.message} (${e.sourceId}:${e.lineNumber})`);
+  });
+  win.webContents.on('render-process-gone', (_e, d) => errors.push(`renderer gone: ${d.reason}`));
+  await new Promise((r) => (win.webContents.isLoading() ? win.webContents.once('did-finish-load', r) : r()));
+  mkdirSync(dir, { recursive: true });
+  const waitFor = (name) => new Promise((res, rej) => {
+    const timer = setTimeout(() => rej(new Error(`screen ${name} never said it was ready`)), 60_000);
+    const listener = (_e, msg) => {
+      if (msg?.name !== name) return;
+      clearTimeout(timer);
+      ipcMain.removeListener('screenshot-ready', listener);
+      if (msg.error) rej(new Error(`${name}: ${msg.error}`));
+      else res();
+    };
+    ipcMain.on('screenshot-ready', listener);
+  });
+  for (const step of SCREENSHOT_STEPS) {
+    const done = waitFor(step.name);
+    win.webContents.send('screenshot-step', step);
+    try {
+      await done;
+    } catch (e) {
+      // Keep what the screen showed, to see why it never got ready.
+      writeFileSync(join(dir, `failed-${step.name}.png`), (await win.webContents.capturePage()).toPNG());
+      throw e;
+    }
+    await new Promise((r) => setTimeout(r, 400));
+    const img = await win.webContents.capturePage();
+    if (img.isEmpty()) throw new Error(`${step.name}: the capture is empty`);
+    writeFileSync(join(dir, `${step.name}.png`), img.toPNG());
+    console.log(`saved ${step.name}.png`);
+  }
+  if (errors.length) throw new Error(`console errors:\n${errors.join('\n')}`);
+}
+
+// ---- lifecycle ---------------------------------------------------------------------------------------------------
+
+if (!args.screenshot && !app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+
+app.whenReady().then(async () => {
+  lockDown();
+  menu();
+  const demo = args.demo || Boolean(readPrefs().demo);
+  startBackend(demo).catch((e) => {
+    dialog.showErrorBox('SnowDev could not start', e?.stack || String(e));
+    app.exit(1);
+  });
+  createWindow();
+  if (args.screenshot) {
+    try {
+      await ready;
+      await runScreenshots(args.screenshot);
+      await backend?.close();
+      app.exit(0);
+    } catch (e) {
+      console.error(e?.stack || String(e));
+      await backend?.close().catch(() => {});
+      app.exit(1);
+    }
+  }
+});
+
+let quitting = false;
+app.on('before-quit', async (e) => {
+  if (quitting || !backend) return;
+  e.preventDefault();
+  if (backend.runningCount() && !backend.demo && win) {
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question', buttons: ['Stop them and quit', 'Keep working'], defaultId: 1, cancelId: 1,
+      message: `${backend.runningCount()} role(s) are still running.`,
+      detail: 'Quitting stops their sandboxes. Nothing they have not finished is committed.',
+    });
+    if (response === 1) return;
+  }
+  quitting = true;
+  await backend.close().catch(() => {});
+  app.quit();
+});
+app.on('window-all-closed', () => app.quit());
