@@ -40,7 +40,7 @@ harness keeps them in `harness.json` in your `.kiwistack` folder.
 
 ![Stories in the dark theme](screenshots/15-stories-dark.png)
 
-Both themes use deep purple, black and white: big headings and numbers, purple hero cards with a slow iridescent
+Both themes use deep purple, black and white, with acid lime for what needs you: big headings and numbers, purple hero cards with a slow iridescent
 glow behind the page, and the Claude and Codex marks faded into the background. The dark theme is the default; the
 light one is white with deep purple. Choose one under Settings, Appearance, or choose "Same as Windows" to follow
 the colour mode in Windows settings. The choice is saved in the app's own preferences and also sets the window's
