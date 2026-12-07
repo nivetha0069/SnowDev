@@ -44,19 +44,32 @@ The ServiceNow MCP server takes `--mode=<mode>` (or `KIWISTACK_MODE`). See `plug
 
 Register one server per mode on the host, so instance credentials never enter a sandbox:
 
+`sbx mcp add` passes arguments to the server through `--args`, as one comma-separated value. Without the `=`,
+`sbx` reads `--mode` as its own flag and refuses it. Checked against `sbx` 0.55.0:
+
 ```
-sbx mcp add kiwi-sn-bench    --command node --args <SnowDev>/plugins/kiwistack/mcp/servicenow/src/index.mjs --mode=bench    --files-root=<host app repo> --sandbox-root=<app repo path in the sandbox>
-sbx mcp add kiwi-sn-readonly --command node --args <SnowDev>/plugins/kiwistack/mcp/servicenow/src/index.mjs --mode=readonly --files-root=<host app repo> --sandbox-root=<app repo path in the sandbox>
-sbx mcp add kiwi-sn-tester   --command node --args <SnowDev>/plugins/kiwistack/mcp/servicenow/src/index.mjs --mode=tester   --files-root=<host app repo> --sandbox-root=<app repo path in the sandbox>
+sbx mcp add kiwi-sn-bench    --command node "--args=<SnowDev>/plugins/kiwistack/mcp/servicenow/src/index.mjs,--mode=bench,--files-root=<host worktree>,--sandbox-root=/work"
+sbx mcp add kiwi-sn-readonly --command node "--args=<SnowDev>/plugins/kiwistack/mcp/servicenow/src/index.mjs,--mode=readonly,--files-root=<host worktree>,--sandbox-root=/work"
+sbx mcp add kiwi-sn-tester   --command node "--args=<SnowDev>/plugins/kiwistack/mcp/servicenow/src/index.mjs,--mode=tester,--files-root=<host worktree>,--sandbox-root=/work"
 ```
+
+A path with a comma in it would split; keep the worktree paths free of commas. The server runs on the host as you,
+so it finds the instance credentials in `~/.kiwistack/` as usual; nothing is passed to the sandbox. Give each
+sandbox only its own server when you create it, and mount its worktree at the `--sandbox-root` path:
+
+```
+sbx create --name <story>-dev --static-mcp kiwi-sn-bench claude <host worktree>:/work <SnowDev>:ro
+```
+
+Check the mount syntax with a Windows path before relying on it: the `HOST:SANDBOX_PATH` form meets the drive
+letter's colon.
 
 The server runs on the host but its file arguments (`out_path`, `spec_path`, `bundle_path`, `values_from_files`)
 come from the sandbox. Outside `full` mode it translates a path under `--sandbox-root` to the same path under
 `--files-root`, and refuses any path that doesn't resolve inside `--files-root`, so no role can make it read or write
 other host files, such as the credentials file. Without `--files-root` it refuses every file argument.
 
-Check the `sbx mcp add` syntax against your installed `sbx` before relying on these lines. Give each sandbox only
-its own server. Firecrawl is registered the same way, as a server named `firecrawl`, for the crawler only, with
+Firecrawl is registered the same way, as a server named `firecrawl`, for the crawler only, with
 `FIRECRAWL_API_KEY` set on the host. `roles/crawler/settings.json` denies Firecrawl's other tools by name
 (`mcp__firecrawl__firecrawl_crawl` and so on): check those names against the Firecrawl MCP server you install.
 
@@ -69,6 +82,12 @@ its own server. Firecrawl is registered the same way, as a server named `firecra
 | Developer | its own worktree, read-write | read-only | `kiwi-sn-bench`, plus `now-sdk auth` as a bench-only dev user | npm registry |
 | Tester | its own worktree, read-write; in phase 1 it holds no build | read-only | `kiwi-sn-tester` | npm registry |
 | Reviewer | its own worktree, read-only except the run folder | read-only | `kiwi-sn-readonly` | none |
+
+**Model sign-in.** For now the Claude sandboxes use a person's Claude subscription: run `/login` in the sandbox and
+choose the Claude account, not the Console. `sbx` keeps the session token on the host, never in the sandbox. Don't
+store an `anthropic` secret with `sbx secret set` while you want this: an API key takes precedence and bills API
+usage. Whether Codex can sign in with a ChatGPT account the same way is unchecked. Token counts from each CLI's usage output still
+measure cost per story.
 
 `KIWI_ROOT` is the SnowDev mount path in every sandbox. No sandbox holds Git or GitHub credentials: the host
 harness commits each role's files, pushes the branches, opens the pull request and posts review comments.
