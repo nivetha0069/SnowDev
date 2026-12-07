@@ -30,7 +30,8 @@ npm run app:package
 ```
 
 This builds `app/dist/SnowDev-Setup-<version>.exe` (about 150 MB, a few minutes) with nothing to download: it uses
-the Electron that `npm install` already fetched, plus `tar.exe` and IExpress, which come with Windows. Run the setup
+the Electron that `npm install` already fetched, plus `tar.exe` and IExpress, which come with Windows. To bundle another copy of the harness, such as a checkout with
+changes not committed yet, add `-- --harness <folder>`. Run the setup
 file and it installs SnowDev for you alone, without admin rights, in `%LOCALAPPDATA%ProgramsSnowDev`. It adds
 Start menu and desktop shortcuts, adds SnowDev to Settings, Apps so you can remove it there, and then starts it.
 `SnowDev-Setup-<version>.exe /Q` installs without asking.
@@ -45,12 +46,20 @@ The setup file isn't signed, so Windows SmartScreen may warn the first time; cho
 | --- | --- |
 | Setup check | See what this computer is missing, with a button for each one the harness can fix itself. |
 | Settings | Choose the folders and your name, pick light, dark or the same as Windows, and turn demo mode on or off. |
-| New story | Paste a story or open a TASK.md, give it a title, and choose whether to search the web first. |
+| New story | Paste a story or open a TASK.md, give it a title, and choose whether to search the web first. Or start from a scope document (a BRD, runbook or statement of work, pasted or from a .md or .txt file): it is saved as scope.md and the crawl stays off. |
 | Stories | Every story, with its step (1 to 8) and the ones waiting for you. |
 | Story: Overview | What comes next, the run's files with a viewer, its branches, and the roles that have run. |
 | Story: Crawl brief | Read and edit the brief, then confirm "Checked, nothing private". If a private detail is left in it, the harness refuses and says which. |
 | Story: Criteria and sign-off | Read each criterion as Given / When / Then, answer the open questions, edit acceptance.md, and sign off. |
 | Story: Roles | The roles (web research, requirements, developer, the developer's test round, two testers, reviewer). Start and stop each one, follow its output as a readable feed or in full, and see why a role can't start yet. A role that finished but whose changes weren't saved says why. |
+
+### Runs from a scope document
+
+For a run started from a scope document, the Overview shows the document's name and the stories the requirements
+role split it into (`stories.md`, its `## S1 …` headings), with buttons to read `scope.md` and `stories.md`; the
+viewer opens on the stories. On Criteria and sign-off, the `## Not in this story` list from `acceptance.md` comes
+before the criteria, in red, and the sign-off bar counts it: signing off agrees those things are left out. Scope
+documents need a harness whose `createRun` takes `scope`; with an older one New story shows only the story form.
 
 ### Installing the developer's build
 

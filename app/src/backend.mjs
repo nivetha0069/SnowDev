@@ -2,6 +2,7 @@
 // make, and the roles that are running, with a log buffer each so the run board can be reopened mid-run.
 // Every result crosses IPC as { ok, value } or { ok: false, code, message }, because Electron drops an error's code.
 import { createHarness } from '../../harness/index.mjs';
+import { createRun as harnessCreateRun } from '../../harness/src/runs.mjs';
 import { describeLine } from './feed.mjs';
 import { createDemo } from './demo.mjs';
 
@@ -36,7 +37,12 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
   const key = (slug, role) => `${slug}/${role}`;
   // Harnesses before the install step have no recordInstall, and their startRole ignores round: on those the
   // developer's test round would be a whole new developer run, so the app refuses it instead.
-  const features = { installs: typeof harness.recordInstall === 'function' };
+  // Scope documents (createRun({ scope: { name, text } })) have no function of their own to look for, so read
+  // createRun's parameter list: an older one takes { story, title, crawl } and would ignore a scope.
+  const features = {
+    installs: typeof harness.recordInstall === 'function',
+    scope: /\bscope\b/.test(String(harnessCreateRun).slice(0, String(harnessCreateRun).indexOf(')') + 1)),
+  };
 
   const snapshot = (s) => ({ slug: s.slug, role: s.role, status: s.status, started: s.started, ended: s.ended, result: s.result, error: s.error, lines: s.lines });
   const publish = (s) => send('role', { slug: s.slug, role: s.role, type: 'state', session: { ...snapshot(s), lines: undefined } });

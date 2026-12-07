@@ -1,7 +1,9 @@
 // Builds the Windows installer for the SnowDev app, with nothing to download: it uses the Electron runtime that
 // `npm install` already put in node_modules, Windows' own tar.exe, and IExpress (iexpress.exe, part of Windows).
 //
-//   npm run app:package            (from the repository root)
+//   npm run app:package                         (from the repository root)
+//   npm run app:package -- --harness <folder>   bundle another copy of the harness (index.mjs, src/, API.md), such as
+//                                               a checkout with changes not committed yet
 //
 // Output, in app/dist/ (git-ignored):
 //   SnowDev/                       the app, ready to run: SnowDev.exe, with the app in resources/app and the harness
@@ -29,6 +31,9 @@ const IEXPRESS = join(SYS, 'iexpress.exe');
 for (const tool of [TAR, IEXPRESS]) if (!existsSync(tool)) throw new Error(`${tool} is missing.`);
 
 const step = (text) => console.log(`- ${text}`);
+const argAt = process.argv.indexOf('--harness');
+const HARNESS = argAt > 0 ? process.argv[argAt + 1] : join(ROOT, 'harness');
+if (!HARNESS || !existsSync(join(HARNESS, 'index.mjs')) || !existsSync(join(HARNESS, 'src'))) throw new Error(`No harness (index.mjs and src/) in ${HARNESS}.`);
 
 // 1. The app folder: Electron's runtime, renamed, with the app and the harness as its resources.
 rmSync(DIST, { recursive: true, force: true });
@@ -46,7 +51,8 @@ for (const name of ['main.mjs', 'preload.cjs', 'renderer', 'src', 'icons/icon.ic
 }
 const { devDependencies, scripts, ...runtimePkg } = pkg;
 writeFileSync(join(appOut, 'package.json'), `${JSON.stringify(runtimePkg, null, 2)}\n`);
-for (const name of ['index.mjs', 'src', 'API.md']) cpSync(join(ROOT, 'harness', name), join(res, 'harness', name), { recursive: true });
+step(`bundling the harness from ${HARNESS}`);
+for (const name of ['index.mjs', 'src', 'API.md']) cpSync(join(HARNESS, name), join(res, 'harness', name), { recursive: true });
 cpSync(join(ROOT, 'LICENSE'), join(OUT, 'LICENSE.snowdev.txt'));
 
 // 2. The payload: one zip (IExpress takes files, not folders) and the install script.

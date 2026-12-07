@@ -21,6 +21,8 @@ test('a harness without the install step: no recordInstall, and the test round i
   const harness = fakeHarness({ installs: false });
   const b = await createBackend({ harness });
   assert.equal(b.features.installs, false);
+  // This branch's createRun takes { story, title, crawl }: no scope documents.
+  assert.equal(b.features.scope, false);
   const r = await b.call('recordInstall', ['s1', { name: 'N' }]);
   assert.equal(r.code, 'NOT_IN_HARNESS');
   const t = await b.startRole('s1', 'developer:test');

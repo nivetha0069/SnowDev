@@ -370,15 +370,45 @@ async function viewNew(page) {
   const open = h('button.btn', { type: 'button', onclick: async () => {
     try {
       const f = await api.openStoryFile();
-      if (f) { story.value = f.text; fileNote.textContent = `Loaded ${f.name}.`; }
+      if (f) { story.value = f.text; fileName = f.name; fileNote.textContent = `Loaded ${f.name}.`; }
     } catch (e) { status.replaceChildren(msg('bad', 'The file could not be opened', e.message)); }
   } }, 'Open a file…');
 
+  // A scope document (BRD, runbook, statement of work) can stand in for the story, when the harness takes one.
+  const canScope = Boolean(state.info?.features?.scope);
+  let kind = 'story';
+  let fileName = null;
+  const storyLabel = h('span.field-label', 'The story');
+  const storyHelp = h('span.field-help', 'Or open a TASK.md or text file.');
+  const crawlRow = h('div');
+  const kindRow = canScope ? h('div.choices.kinds', { role: 'radiogroup', 'aria-label': 'What you are starting from' },
+    [['story', 'A story', 'One user story, pasted or from a TASK.md.'], ['scope', 'A scope document', 'A BRD, runbook or statement of work. The requirements role splits it into stories.']].map(([id, label, help]) => {
+      const input = h('input', { type: 'radio', name: 'run-kind', id: `kind-${id}`, value: id, checked: id === 'story' ? true : null });
+      input.addEventListener('change', () => { if (input.checked) setKind(id); });
+      return h('label.choice', { for: `kind-${id}`, 'data-kind': id }, input, h('span', h('strong', label), h('span.field-help', help)));
+    })) : null;
+  function setKind(k) {
+    kind = k;
+    storyLabel.textContent = k === 'scope' ? 'The scope document' : 'The story';
+    storyHelp.textContent = k === 'scope' ? 'Paste it, or open a .md or .txt file. It is saved as scope.md in the run.' : 'Or open a TASK.md or text file.';
+    story.placeholder = k === 'scope' ? '# Contract management\n\nPaste the BRD, runbook or statement of work…' : 'As a … I want … so that …\n\nAdd any links the story mentions: the crawler reads them.';
+    titleInput.placeholder = k === 'scope' ? 'Taken from the document\'s first heading or file name if you leave it empty' : 'Taken from the first line if you leave it empty';
+    crawlRow.hidden = k === 'scope';
+    startLabel();
+  }
+  const startLabel = () => { start.textContent = kind === 'scope' ? 'Start the run' : 'Start the story'; };
+
   const start = actionButton('Start the story', 'Starting…', 'primary', async () => {
     status.replaceChildren();
-    if (!story.value.trim()) { status.replaceChildren(msg('bad', null, 'Paste the story first.')); story.focus(); return; }
+    if (!story.value.trim()) { status.replaceChildren(msg('bad', null, kind === 'scope' ? 'Paste the scope document or open its file first.' : 'Paste the story first.')); story.focus(); return; }
     try {
-      const run = await api.createRun({ story: story.value, title: titleInput.value.trim() || undefined, crawl: crawl.checked });
+      let opts = { story: story.value, title: titleInput.value.trim() || undefined, crawl: crawl.checked };
+      if (kind === 'scope') {
+        const heading = /^#[ \t]+(.+)$/m.exec(story.value)?.[1]?.trim();
+        const fromFile = fileName ? fileName.replace(/\.[^.]+$/, '') : null;
+        opts = { story: '', crawl: false, title: titleInput.value.trim() || heading || fromFile || undefined, scope: { name: fileName || 'scope.md', text: story.value } };
+      }
+      const run = await api.createRun(opts);
       await refreshRunCount();
       toast(`"${run.title}" is under way.`);
       await go({ name: 'run', slug: run.slug, tab: run.crawl ? 'brief' : 'overview', fresh: true });
@@ -388,14 +418,17 @@ async function viewNew(page) {
     }
   }, { id: 'story-start' });
 
-  page.append(h('div.card',
-    h('label.field', { for: 'story-title' }, h('span.field-label', 'Short title'), h('span.field-help', 'Optional. It names the story\'s branch and folder.'), titleInput),
-    h('label.field', { for: 'story-text' }, h('span.field-label', 'The story'), h('span.field-help', 'Or open a TASK.md or text file.'), story),
-    h('div.btn-row', open, fileNote),
-    h('div', h('br')),
+  story.addEventListener('input', () => { if (!story.value.trim()) { fileName = null; fileNote.textContent = ''; } });
+  crawlRow.append(h('div', h('br')),
     h('label.toggle', { for: 'story-crawl' }, crawl, h('span',
       h('strong', 'Search the web first'),
-      h('span.field-help', 'A crawler reads the pages the story links to and the rules behind them, and lists requirements with their sources. You check a short brief before it starts. Turn this off for small fixes.'))),
+      h('span.field-help', 'A crawler reads the pages the story links to and the rules behind them, and lists requirements with their sources. You check a short brief before it starts. Turn this off for small fixes.'))));
+  page.append(h('div.card',
+    kindRow,
+    h('label.field', { for: 'story-title' }, h('span.field-label', 'Short title'), h('span.field-help', 'Optional. It names the run\'s branch and folder.'), titleInput),
+    h('label.field', { for: 'story-text' }, storyLabel, storyHelp, story),
+    h('div.btn-row', open, fileNote),
+    crawlRow,
     h('div', h('br')),
     h('div.btn-row', start),
     status,
@@ -557,8 +590,20 @@ async function tabOverview(body, ctx, route) {
     tr.open = open;
     return tr;
   });
+  const openFile = (name) => rows.find((r) => r.dataset.file === name)?.open();
+  const scopeCard = run.scope ? h('div.card.scope', { id: 'scope-card' },
+    h('div.kicker', 'Scope document'),
+    h('h2', run.scope.name || 'scope.md'),
+    h('p.muted.small', run.files['stories.md']
+      ? 'The requirements role split it into the stories below. What it can\'t build is listed under "Not in this story" in the criteria.'
+      : 'The requirements role splits it into stories (stories.md) when it runs.'),
+    h('ul.stories', { id: 'scope-stories' }),
+    h('div.btn-row',
+      run.files['scope.md'] ? h('button.btn.small', { type: 'button', onclick: () => openFile('scope.md') }, 'Read the scope') : null,
+      run.files['stories.md'] ? h('button.btn.small', { type: 'button', onclick: () => openFile('stories.md') }, 'Read the stories') : null)) : null;
   body.append(h('div.split',
     h('div',
+      scopeCard,
       h('div.card.flush', h('table.files', h('thead', h('tr', h('th', 'File'), h('th', 'Where'), h('th', 'Size'), h('th', 'Changed'))), h('tbody', rows))),
       h('div.card', h('h2', 'Branches'), h('dl.kv',
         Object.entries(run.branches).map(([k, v]) => [h('dt', k === 'story' ? 'Story' : k === 'dev' ? 'Developer' : k === 'acceptance' ? 'Tester' : k), h('dd.mono', v)]),
@@ -569,11 +614,40 @@ async function tabOverview(body, ctx, route) {
       ]))) : null),
     viewer,
   ));
-  if (route.file) rows.find((r) => r.dataset.file === route.file)?.open();
+  if (route.file) openFile(route.file);
+  else if (run.scope) openFile(run.files['stories.md'] ? 'stories.md' : 'scope.md');
+  if (scopeCard && run.files['stories.md']) {
+    api.readRunFile(run.slug, 'stories.md').then((text) => {
+      const list = scopeCard.querySelector('#scope-stories');
+      for (const st of storiesIn(text)) list.append(h('li', h('span.story-id', st.id), h('span', st.title)));
+    }).catch(() => {});
+  }
+}
+
+/** The "## S1 Title" stories in stories.md. */
+function storiesIn(text) {
+  return [...String(text).matchAll(/^##[ \t]+(S\d+)\b[ \t.:)\-–—]*(.*)$/gm)].map((m) => ({ id: m[1], title: m[2].trim() || m[1] }));
+}
+
+/** The items under "## Not in this story" in acceptance.md: what the requirements role says won't be built. */
+function notInStory(text) {
+  const m = /^##[ \t]+Not in this story[ \t]*$/im.exec(String(text));
+  if (!m) return null;
+  const rest = String(text).slice(m.index + m[0].length);
+  const end = rest.search(/^#{1,3}[ \t]/m);
+  const section = end < 0 ? rest : rest.slice(0, end);
+  const items = [];
+  for (const line of section.split(/\r?\n/)) {
+    const b = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(.*\S)/.exec(line);
+    if (b) items.push(b[1]);
+    else if (line.trim() && items.length && /^[ \t]{2,}/.test(line)) items[items.length - 1] += ` ${line.trim()}`;
+    else if (line.trim() && !items.length) items.push(line.trim());
+  }
+  return items.filter((i) => !/^(none|n\/a|-|nothing)\.?$/i.test(i));
 }
 
 function order(name) {
-  const flow = ['TASK.md', 'goal.md', 'crawl-brief.md', 'requirements.md', 'recon.md', 'domain.md', 'decisions.md', 'acceptance.md', 'build.md', 'tests.md', 'qa.md', 'review.md', 'security.md', 'slop.md', 'fixes.md', 'gate.txt'];
+  const flow = ['scope.md', 'stories.md', 'TASK.md', 'goal.md', 'crawl-brief.md', 'requirements.md', 'recon.md', 'domain.md', 'decisions.md', 'acceptance.md', 'build.md', 'tests.md', 'qa.md', 'review.md', 'security.md', 'slop.md', 'fixes.md', 'gate.txt'];
   const i = flow.indexOf(name);
   return i < 0 ? flow.length : i;
 }
@@ -667,6 +741,16 @@ async function tabCriteria(body, ctx) {
       h('ul.questions', acc.openQuestions.map((q) => h('li', q)))));
   }
 
+  const left = notInStory(acc.text);
+  if (left?.length) {
+    body.append(h('div.msg.bad.not-in-story', { id: 'not-in-story' },
+      h('h3', `Not in this story: ${left.length} ${left.length === 1 ? 'thing' : 'things'} won't be built`),
+      h('p', signed ? 'These were left out at sign-off.' : 'The requirements role can\'t build these from the scope. Read them before you sign off: signing off agrees they are left out.'),
+      h('ul.left-out', left.map((t) => h('li', t)))));
+  } else if (left) {
+    body.append(msg('good', 'Nothing left out', 'The "Not in this story" list in acceptance.md is empty: everything in scope is in the criteria.'));
+  }
+
   if (!acc.criteria.length) {
     body.append(h('div.card.empty', h('h2', 'No criteria in the file'), h('p', 'acceptance.md has no "### AC1 …" sections yet, so there is nothing to sign off. Add them in the text below.')));
   }
@@ -707,13 +791,13 @@ async function tabCriteria(body, ctx) {
         : dirty ? 'Save your changes to the text first.'
           : !name.value.trim() ? 'Type your name to sign off.' : '';
     signBtn.disabled = Boolean(reason);
-    why.textContent = reason || `${acc.criteria.length} ${acc.criteria.length === 1 ? 'criterion' : 'criteria'}${acc.openQuestions.length ? `, ${acc.openQuestions.length} open ${acc.openQuestions.length === 1 ? 'question' : 'questions'}` : ''}.`;
+    why.textContent = reason || `${acc.criteria.length} ${acc.criteria.length === 1 ? 'criterion' : 'criteria'}${acc.openQuestions.length ? `, ${acc.openQuestions.length} open ${acc.openQuestions.length === 1 ? 'question' : 'questions'}` : ''}${left?.length ? `, ${left.length} not in this story` : ''}.`;
     if (reason) confirmRow.hidden = true;
   }
   name.addEventListener('input', updateSign);
   signBtn.addEventListener('click', () => {
     confirmRow.replaceChildren(
-      h('span', `Sign off as ${name.value.trim()}? The criteria are then fixed, and the developer's and the tester's branches are created.`),
+      h('span', `Sign off as ${name.value.trim()}? The criteria are then fixed${left?.length ? `, the ${left.length} ${left.length === 1 ? 'item' : 'items'} under "Not in this story" stay out` : ''}, and the developer's and the tester's branches are created.`),
       actionButton('Yes, sign off', 'Signing off…', 'primary', async () => {
         try {
           await api.signOff(run.slug, { name: name.value.trim() });
