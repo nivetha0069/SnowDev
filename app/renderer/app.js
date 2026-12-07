@@ -101,18 +101,19 @@ function toast(text, kind = 'good') {
 
 // ---- words ---------------------------------------------------------------------------------------------------------
 
-// Each stage has a colour of its own; ink is the text colour that reads on it.
+// Each stage has a colour of its own, and ink is the text colour that reads on it. Both are theme colours from
+// styles.css, so they change with light and dark.
 const STAGES = [
-  { id: 'new', label: 'New', colour: '#1f6bff', ink: '#ffffff' },
-  { id: 'crawled', label: 'Researched', colour: '#1f6bff', ink: '#ffffff' },
-  { id: 'criteria', label: 'Criteria', colour: '#ffc629', ink: '#0b1f3a' },
-  { id: 'signed-off', label: 'Signed off', colour: '#00b36b', ink: '#ffffff' },
-  { id: 'building', label: 'Building', colour: '#00b36b', ink: '#ffffff' },
-  { id: 'testing', label: 'Testing', colour: '#0b1f3a', ink: '#ffffff' },
-  { id: 'reviewing', label: 'Reviewing', colour: '#0b1f3a', ink: '#ffffff' },
-  { id: 'done', label: 'Done', colour: '#8fd400', ink: '#0b1f3a' },
+  { id: 'new', label: 'New', colour: 'var(--blue)', ink: 'var(--on)' },
+  { id: 'crawled', label: 'Researched', colour: 'var(--blue)', ink: 'var(--on)' },
+  { id: 'criteria', label: 'Criteria', colour: 'var(--gold)', ink: 'var(--navy)' },
+  { id: 'signed-off', label: 'Signed off', colour: 'var(--green)', ink: 'var(--on)' },
+  { id: 'building', label: 'Building', colour: 'var(--green)', ink: 'var(--on)' },
+  { id: 'testing', label: 'Testing', colour: 'var(--deep)', ink: 'var(--on)' },
+  { id: 'reviewing', label: 'Reviewing', colour: 'var(--deep)', ink: 'var(--on)' },
+  { id: 'done', label: 'Done', colour: 'var(--lime)', ink: 'var(--navy)' },
 ];
-const stageInfo = (stage) => (stage === 'gated' ? { colour: '#f0384b', ink: '#ffffff' } : STAGES.find((s) => s.id === stage) || STAGES[0]);
+const stageInfo = (stage) => (stage === 'gated' ? { colour: 'var(--red)', ink: 'var(--on)' } : STAGES.find((s) => s.id === stage) || STAGES[0]);
 const stageIndex = (stage) => (stage === 'gated' ? STAGES.length - 1 : STAGES.findIndex((s) => s.id === stage));
 const stageLabel = (stage) => (stage === 'gated' ? 'Proof check failed' : STAGES.find((s) => s.id === stage)?.label || stage);
 
@@ -315,6 +316,21 @@ async function viewSettings(page) {
   ));
 
   const info = state.info;
+  const themes = [['system', 'Same as Windows'], ['light', 'Light'], ['dark', 'Dark']];
+  const themeStatus = h('div');
+  page.append(h('div.card',
+    h('h2', 'Appearance'),
+    h('div.choices', { role: 'radiogroup', 'aria-label': 'Theme' }, themes.map(([id, label]) => {
+      const input = h('input', { type: 'radio', name: 'theme', value: id, id: `theme-${id}`, checked: info.theme === id });
+      input.addEventListener('change', async () => {
+        themeStatus.replaceChildren();
+        try { state.info.theme = await api.setTheme(id); } catch (e) { themeStatus.replaceChildren(msg('bad', null, e.message)); }
+      });
+      return h('label.choice', { for: `theme-${id}`, 'data-theme': id }, input, h('span.swatch', { 'aria-hidden': 'true' }), h('span', label));
+    })),
+    h('p.muted.small', 'Dark is black and white with purple. "Same as Windows" follows the colour mode in Windows settings.'),
+    themeStatus));
+
   const toggle = h('input', { type: 'checkbox', checked: info.demo, disabled: info.demoForced, id: 'demo-toggle' });
   const demoStatus = h('div');
   toggle.addEventListener('change', async () => {
@@ -860,9 +876,31 @@ async function findRun(title) {
 }
 
 const click = (sel) => { const el = document.querySelector(sel); if (!el) throw new Error(`nothing matches ${sel}`); el.click(); };
+async function dark() {
+  await api.setTheme('dark');
+  state.info.theme = 'dark';
+  await waitFor(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
+}
 const laneEl = (role) => document.querySelector(`.lane[data-role="${role}"]`);
 
 const SCREENSHOT_ACTIONS = {
+  'settings-dark': async () => {
+    await dark();
+    await go({ name: 'settings' });
+    document.querySelector('.choices').scrollIntoView({ block: 'center' });
+  },
+  'stories-dark': () => go({ name: 'stories' }),
+  'run-overview-dark': async () => {
+    await go({ name: 'run', slug: await findRun('Laptop refresh approvals'), tab: 'overview', file: 'acceptance.md' });
+    await waitFor(() => { const pre = document.querySelector('.viewer pre'); return pre && pre.textContent !== 'Loading…'; });
+  },
+  'sign-off-dark': async () => go({ name: 'run', slug: await findRun('Leave balance on the employee portal'), tab: 'criteria' }),
+  'board-dark': async () => {
+    await go({ name: 'run', slug: await findRun('Clearer label on the equipment form'), tab: 'board' });
+    laneEl('tester-2').querySelector('[data-action="start"]').click();
+    await waitFor(() => laneEl('tester-2').querySelector('[data-refusal]'));
+    document.querySelector('.board').scrollIntoView({ block: 'start' });
+  },
   setup: async () => { await go({ name: 'setup' }); await waitFor(() => document.querySelector('.check')); },
   settings: () => go({ name: 'settings' }),
   'new-story': async () => {

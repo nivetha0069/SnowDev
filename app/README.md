@@ -28,13 +28,21 @@ harness keeps them in `harness.json` in your `.kiwistack` folder.
 | Screen | What you do there |
 | --- | --- |
 | Setup check | See what this computer is missing, with a button for each one the harness can fix itself. |
-| Settings | Choose the folders and your name. Turn demo mode on or off. |
+| Settings | Choose the folders and your name, pick light, dark or the same as Windows, and turn demo mode on or off. |
 | New story | Paste a story or open a TASK.md, give it a title, and choose whether to search the web first. |
 | Stories | Every story, with its step (1 to 8) and the ones waiting for you. |
 | Story: Overview | What comes next, the run's files with a viewer, its branches, and the roles that have run. |
 | Story: Crawl brief | Read and edit the brief, then confirm "Checked, nothing private". If a private detail is left in it, the harness refuses and says which. |
 | Story: Criteria and sign-off | Read each criterion as Given / When / Then, answer the open questions, edit acceptance.md, and sign off. |
 | Story: Roles | Six roles (web research, requirements, developer, two testers, reviewer). Start and stop each one, follow its output as a readable feed or in full, and see why a role can't start yet. |
+
+## Light and dark
+
+![Stories in the dark theme](screenshots/15-stories-dark.png)
+
+The light theme uses navy, green and gold. The dark theme is black and white with purple. Choose one under
+Settings, Appearance, or choose "Same as Windows" to follow the colour mode in Windows settings. The choice is
+saved in the app's own preferences and also sets the window's title bar.
 
 ## Demo mode
 
@@ -72,7 +80,7 @@ quits.
 npm run app:screenshots
 ```
 
-This starts in demo mode, walks through each screen, saves 13 PNGs to `app/screenshots/`, and quits. It exits with an
+This starts in demo mode, walks through each screen, saves 18 PNGs (13 light, then 5 dark) to `app/screenshots/`, and quits. It exits with an
 error if a screen fails or the page logs an error. If a screen fails, it also saves `failed-<name>.png`, which is
 git-ignored. To save the PNGs somewhere else, run `npm run app -- --screenshot <folder>`. A relative folder is
 resolved against the folder you ran the command from.

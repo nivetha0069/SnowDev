@@ -10,6 +10,7 @@ const call = (name, ...args) => unwrap(ipcRenderer.invoke('harness', name, args)
 contextBridge.exposeInMainWorld('snowdev', {
   info: () => unwrap(ipcRenderer.invoke('info')),
   setDemo: (on) => unwrap(ipcRenderer.invoke('set-demo', Boolean(on))),
+  setTheme: (theme) => unwrap(ipcRenderer.invoke('set-theme', String(theme))),
 
   loadSettings: () => call('loadSettings'),
   saveSettings: (partial) => call('saveSettings', partial),

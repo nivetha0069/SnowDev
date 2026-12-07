@@ -15,4 +15,9 @@ export const SCREENSHOT_STEPS = [
   { name: '11-board-refusal', action: 'board-refusal' },
   { name: '12-board-finished', action: 'board-finished' },
   { name: '13-setup-fixed', action: 'setup-fixed' },
+  { name: '14-settings-dark', action: 'settings-dark' },
+  { name: '15-stories-dark', action: 'stories-dark' },
+  { name: '16-run-overview-dark', action: 'run-overview-dark' },
+  { name: '17-sign-off-dark', action: 'sign-off-dark' },
+  { name: '18-board-dark', action: 'board-dark' },
 ];

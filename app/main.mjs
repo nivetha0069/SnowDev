@@ -4,7 +4,7 @@
 //   electron .                   the real harness, on this machine's settings
 //   electron . --demo            demo mode: a temporary home and app repo, and a fake sbx (src/demo.mjs)
 //   electron . --screenshot DIR  demo mode, capture every screen into DIR as PNG, then quit
-import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell } from 'electron';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -42,6 +42,10 @@ function writePrefs(p) {
   writeFileSync(prefsFile(), JSON.stringify({ ...readPrefs(), ...p }, null, 2));
 }
 
+// Light, dark or the system's choice. Chromium then reports it as prefers-color-scheme, and the title bar follows.
+const THEMES = ['system', 'light', 'dark'];
+const pageColour = () => (nativeTheme.shouldUseDarkColors ? '#08070c' : '#f4f2ed');
+
 // ---- backend -----------------------------------------------------------------------------------------------------
 
 let win = null;
@@ -72,6 +76,7 @@ ipcMain.handle('info', wrap(async (b) => ok({
   demo: b.demo,
   demoBase: b.demoBase,
   demoForced: args.demo,
+  theme: nativeTheme.themeSource,
   screenshot: Boolean(args.screenshot),
   version: app.getVersion(),
   platform: process.platform,
@@ -87,6 +92,13 @@ ipcMain.handle('set-demo', wrap(async (b, on) => {
   await startBackend(Boolean(on));
   setTimeout(() => win?.webContents.reload(), 50);
   return ok(Boolean(on));
+}));
+ipcMain.handle('set-theme', wrap(async (_b, theme) => {
+  if (!THEMES.includes(theme)) return { ok: false, code: 'BAD_THEME', message: `The theme is one of ${THEMES.join(', ')}.` };
+  nativeTheme.themeSource = theme;
+  if (!args.screenshot) writePrefs({ theme });
+  win?.setBackgroundColor(pageColour());
+  return ok(theme);
 }));
 ipcMain.handle('pick-folder', wrap(async (_b, opts = {}) => {
   const start = typeof opts.defaultPath === 'string' && existsSync(opts.defaultPath) ? opts.defaultPath : undefined;
@@ -131,7 +143,7 @@ function createWindow() {
     minWidth: 980,
     minHeight: 640,
     title: 'SnowDev',
-    backgroundColor: '#f4f2ed',
+    backgroundColor: pageColour(),
     show: false,
     webPreferences: {
       preload: join(HERE, 'preload.cjs'),
@@ -203,6 +215,9 @@ app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(
 app.whenReady().then(async () => {
   lockDown();
   menu();
+  // Screenshots start light whatever this computer uses; the dark ones switch on their own.
+  const theme = args.screenshot ? 'light' : readPrefs().theme;
+  nativeTheme.themeSource = THEMES.includes(theme) ? theme : 'system';
   const demo = args.demo || Boolean(readPrefs().demo);
   startBackend(demo).catch((e) => {
     dialog.showErrorBox('SnowDev could not start', e?.stack || String(e));
