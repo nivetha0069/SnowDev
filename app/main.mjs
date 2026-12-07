@@ -4,7 +4,7 @@
 //   electron .                   the real harness, on this machine's settings
 //   electron . --demo            demo mode: a temporary home and app repo, and a fake sbx (src/demo.mjs)
 //   electron . --screenshot DIR  demo mode, capture every screen into DIR as PNG, then quit
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, screen, session, shell } from 'electron';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -139,9 +139,11 @@ function lockDown() {
 }
 
 function createWindow() {
+  // 1280 by 860, or the screen's work area if that is smaller; screenshots keep the full size.
+  const area = args.screenshot ? { width: 1280, height: 860 } : screen.getPrimaryDisplay().workAreaSize;
   win = new BrowserWindow({
-    width: 1280,
-    height: 860,
+    width: Math.min(1280, area.width),
+    height: Math.min(860, area.height),
     minWidth: 980,
     minHeight: 640,
     title: 'SnowDev',
@@ -159,7 +161,8 @@ function createWindow() {
       backgroundThrottling: !args.screenshot,
     },
   });
-  win.once('ready-to-show', () => win.show());
+  // Started by a hidden process (the installer), Windows may open the window minimized: bring it up.
+  win.once('ready-to-show', () => { win.show(); if (win.isMinimized()) win.restore(); });
   win.loadFile(INDEX);
   return win;
 }

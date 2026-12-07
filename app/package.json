@@ -10,6 +10,7 @@
     "start": "electron .",
     "demo": "electron . --demo",
     "screenshots": "electron . --screenshot screenshots",
+    "package:win": "node tools/package-win.mjs",
     "test": "node --test test/"
   },
   "devDependencies": {

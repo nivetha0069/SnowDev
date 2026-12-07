@@ -23,6 +23,22 @@ The app opens on the stories list, or on the setup check if there are no stories
 (SnowDev folder, app repository, story work folder) and the name recorded when you check a brief or sign off. The
 harness keeps them in `harness.json` in your `.kiwistack` folder.
 
+## Install on Windows
+
+```powershell
+npm run app:package
+```
+
+This builds `app/dist/SnowDev-Setup-<version>.exe` (about 150 MB, a few minutes) with nothing to download: it uses
+the Electron that `npm install` already fetched, plus `tar.exe` and IExpress, which come with Windows. Run the setup
+file and it installs SnowDev for you alone, without admin rights, in `%LOCALAPPDATA%ProgramsSnowDev`. It adds
+Start menu and desktop shortcuts, adds SnowDev to Settings, Apps so you can remove it there, and then starts it.
+`SnowDev-Setup-<version>.exe /Q` installs without asking.
+
+The installed app runs the harness it was built with, on the settings in your `.kiwistackharness.json`, so it
+shows the same stories as `npm run app`. Removing it leaves your stories, settings and `.kiwistack` folder alone.
+The setup file isn't signed, so Windows SmartScreen may warn the first time; choose More info, then Run anyway.
+
 ## Screens
 
 | Screen | What you do there |

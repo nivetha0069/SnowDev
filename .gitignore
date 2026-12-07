@@ -5,3 +5,4 @@ spike-out/
 secrets.env
 recordings/
 .kiwi/runs/
+app/dist/

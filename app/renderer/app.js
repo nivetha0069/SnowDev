@@ -560,7 +560,7 @@ async function tabOverview(body, ctx, route) {
         h('dt', 'Run folder'), h('dd.path', run.dir))),
       Object.keys(run.roles).length ? h('div.card', h('h2', 'Roles that have run'), h('dl.kv', Object.entries(run.roles).map(([role, r]) => [
         h('dt', ROLE_INFO[role]?.name || role),
-        h('dd', r.code === 0 && !r.problems?.length ? `Finished ${when(r.finished)}` : `Ended with code ${r.code}${r.problems?.length ? `; ${r.problems.join(' ')}` : ''}`),
+        h('dd', pastText(r)),
       ]))) : null),
     viewer,
   ));
@@ -743,11 +743,19 @@ async function tabBoard(body, ctx) {
   state.board = board;
 }
 
+/** A role's last recorded result (readRun's roles), in words. A role can exit 0 and still have its changes left
+ *  uncommitted: the harness lists why in problems. */
+function pastText(r) {
+  if (r.code !== 0) return `Ended with code ${r.code} ${when(r.finished)}${r.problems?.length ? `: ${r.problems.join(' ')}` : ''}`;
+  if (r.problems?.length) return `Finished ${when(r.finished)}, changes not saved: ${r.problems.join(' ')}`;
+  return `Finished ${when(r.finished)}`;
+}
+
 function laneStatus(board, lane) {
   const s = lane.session;
   if (s) return STATUS[s.status] || [s.status, 'plain'];
   const past = board.run.roles[lane.role];
-  if (past) return past.code === 0 && !past.problems?.length ? ['Finished', 'good'] : [`Ended with code ${past.code}`, 'bad'];
+  if (past) return past.code !== 0 ? [`Ended with code ${past.code}`, 'bad'] : past.problems?.length ? STATUS.problems : ['Finished', 'good'];
   return ['Not started', 'plain'];
 }
 
@@ -782,7 +790,8 @@ function drawLane(board, lane) {
       r.tab ? h('button.btn.small', { type: 'button', onclick: () => go({ name: 'run', slug: board.slug, tab: r.tab }) }, r.button) : null));
   }
   if (s?.error && s.status === 'failed') parts.push(msg('bad', 'The role stopped with an error', s.error.message));
-  if (s?.result?.problems?.length) parts.push(msg('bad', 'Changes were not saved', `${s.result.problems.join(' ')} Nothing from this run was committed.`));
+  const problems = s ? s.result?.problems : past?.problems;
+  if (problems?.length) parts.push(msg('bad', 'Changes were not saved', `${problems.join(' ')} Nothing from this run was committed.`));
 
   const lines = s?.lines || [];
   if (lines.length) {

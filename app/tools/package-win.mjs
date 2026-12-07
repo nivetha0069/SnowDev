@@ -1,0 +1,138 @@
+// Builds the Windows installer for the SnowDev app, with nothing to download: it uses the Electron runtime that
+// `npm install` already put in node_modules, Windows' own tar.exe, and IExpress (iexpress.exe, part of Windows).
+//
+//   npm run app:package            (from the repository root)
+//
+// Output, in app/dist/ (git-ignored):
+//   SnowDev/                       the app, ready to run: SnowDev.exe, with the app in resources/app and the harness
+//                                  in resources/harness (app/src/backend.mjs imports ../../harness/index.mjs)
+//   SnowDev-Setup-<version>.exe    the installer. It installs for the current user, without admin rights, into
+//                                  %LOCALAPPDATA%\Programs\SnowDev, adds Start menu and desktop shortcuts and an entry
+//                                  in Settings > Apps so it can be removed, then starts SnowDev.
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const APP = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = join(APP, '..');
+const DIST = join(APP, 'dist');
+const pkg = JSON.parse(readFileSync(join(APP, 'package.json'), 'utf8'));
+const VERSION = pkg.version;
+
+if (process.platform !== 'win32') throw new Error('The installer is built on Windows: it needs iexpress.exe.');
+const electronDist = join(ROOT, 'node_modules', 'electron', 'dist');
+if (!existsSync(join(electronDist, 'electron.exe'))) throw new Error('Electron is missing: run npm install first.');
+const SYS = join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+const TAR = join(SYS, 'tar.exe');
+const IEXPRESS = join(SYS, 'iexpress.exe');
+for (const tool of [TAR, IEXPRESS]) if (!existsSync(tool)) throw new Error(`${tool} is missing.`);
+
+const step = (text) => console.log(`- ${text}`);
+
+// 1. The app folder: Electron's runtime, renamed, with the app and the harness as its resources.
+rmSync(DIST, { recursive: true, force: true });
+const OUT = join(DIST, 'SnowDev');
+step('copying the Electron runtime');
+cpSync(electronDist, OUT, { recursive: true });
+renameSync(join(OUT, 'electron.exe'), join(OUT, 'SnowDev.exe'));
+rmSync(join(OUT, 'resources', 'default_app.asar'), { force: true });
+
+step('copying the app and the harness');
+const res = join(OUT, 'resources');
+const appOut = join(res, 'app');
+for (const name of ['main.mjs', 'preload.cjs', 'renderer', 'src', 'icons/icon.ico', 'icons/icon.png', 'README.md']) {
+  cpSync(join(APP, name), join(appOut, name), { recursive: true });
+}
+const { devDependencies, scripts, ...runtimePkg } = pkg;
+writeFileSync(join(appOut, 'package.json'), `${JSON.stringify(runtimePkg, null, 2)}\n`);
+for (const name of ['index.mjs', 'src', 'API.md']) cpSync(join(ROOT, 'harness', name), join(res, 'harness', name), { recursive: true });
+cpSync(join(ROOT, 'LICENSE'), join(OUT, 'LICENSE.snowdev.txt'));
+
+// 2. The payload: one zip (IExpress takes files, not folders) and the install script.
+const WORK = join(DIST, 'installer');
+mkdirSync(WORK, { recursive: true });
+step('zipping the app');
+execFileSync(TAR, ['-a', '-c', '-f', join(WORK, 'SnowDev.zip'), '-C', DIST, 'SnowDev'], { stdio: 'inherit' });
+
+writeFileSync(join(WORK, 'install.ps1'), `# Installs SnowDev ${VERSION} for this user. Run by SnowDev-Setup-${VERSION}.exe.
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName PresentationFramework
+$dir = Join-Path $env:LOCALAPPDATA 'Programs\\SnowDev'
+try {
+  if (Get-Process -Name SnowDev -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir*" }) {
+    [System.Windows.MessageBox]::Show('SnowDev is open. Quit it, then run the installer again.', 'SnowDev setup') | Out-Null
+    exit 1
+  }
+  if (Test-Path $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+  New-Item -ItemType Directory -Force -Path (Split-Path $dir) | Out-Null
+  & (Join-Path $env:SystemRoot 'System32\\tar.exe') -x -f (Join-Path $PSScriptRoot 'SnowDev.zip') -C (Split-Path $dir)
+  if ($LASTEXITCODE -ne 0) { throw "tar couldn't unpack the app (exit $LASTEXITCODE)." }
+  $exe = Join-Path $dir 'SnowDev.exe'
+  $icon = Join-Path $dir 'resources\\app\\icons\\icon.ico'
+
+  $shell = New-Object -ComObject WScript.Shell
+  $links = @((Join-Path ([Environment]::GetFolderPath('Programs')) 'SnowDev.lnk'), (Join-Path ([Environment]::GetFolderPath('Desktop')) 'SnowDev.lnk'))
+  foreach ($path in $links) {
+    $link = $shell.CreateShortcut($path)
+    $link.TargetPath = $exe; $link.WorkingDirectory = $dir; $link.IconLocation = "$icon,0"
+    $link.Description = 'SnowDev: user stories, built and tested'
+    $link.Save()
+  }
+
+  $uninstall = Join-Path $dir 'uninstall.ps1'
+  @'
+# Removes SnowDev for this user. Your stories, settings and .kiwistack folder are not touched.
+$dir = Join-Path $env:LOCALAPPDATA 'Programs\\SnowDev'
+Get-Process -Name SnowDev -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir*" } | Stop-Process -Force
+Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) 'SnowDev.lnk') -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Desktop')) 'SnowDev.lnk') -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SnowDev' -Recurse -ErrorAction SilentlyContinue
+Start-Process -WindowStyle Hidden cmd.exe -ArgumentList '/c', "timeout /t 2 >nul & rmdir /s /q \`"$dir\`""
+'@ | Set-Content -LiteralPath $uninstall -Encoding UTF8
+
+  $key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SnowDev'
+  New-Item -Path $key -Force | Out-Null
+  $values = @{
+    DisplayName = 'SnowDev'; DisplayVersion = '${VERSION}'; Publisher = 'SnowDev'; DisplayIcon = $icon; InstallLocation = $dir
+    UninstallString = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \`"$uninstall\`""
+  }
+  foreach ($name in $values.Keys) { New-ItemProperty -Path $key -Name $name -Value $values[$name] -PropertyType String -Force | Out-Null }
+  New-ItemProperty -Path $key -Name NoModify -Value 1 -PropertyType DWord -Force | Out-Null
+  New-ItemProperty -Path $key -Name NoRepair -Value 1 -PropertyType DWord -Force | Out-Null
+
+  # The installer runs hidden; without -WindowStyle Normal SnowDev would inherit that and open minimized.
+  Start-Process -FilePath $exe -WorkingDirectory $dir -WindowStyle Normal
+} catch {
+  [System.Windows.MessageBox]::Show("SnowDev couldn't be installed: $($_.Exception.Message)", 'SnowDev setup') | Out-Null
+  exit 1
+}
+`);
+
+// 3. The installer: an IExpress package that unpacks the two files to a temporary folder and runs install.ps1.
+const target = join(DIST, `SnowDev-Setup-${VERSION}.exe`);
+const sed = join(WORK, 'snowdev.sed');
+const INSTALL = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File install.ps1';
+writeFileSync(sed, [
+  '[Version]', 'Class=IEXPRESS', 'SEDVersion=3',
+  '[Options]', 'PackagePurpose=InstallApp', 'ShowInstallProgramWindow=0', 'HideExtractAnimation=0', 'UseLongFileName=1',
+  'InsideCompressed=0', 'CAB_FixedSize=0', 'CAB_ResvCodeSigning=0', 'RebootMode=N', 'InstallPrompt=%InstallPrompt%',
+  'DisplayLicense=%DisplayLicense%', 'FinishMessage=%FinishMessage%', 'TargetName=%TargetName%',
+  'FriendlyName=%FriendlyName%', 'AppLaunched=%AppLaunched%', 'PostInstallCmd=%PostInstallCmd%',
+  'AdminQuietInstCmd=%AdminQuietInstCmd%', 'UserQuietInstCmd=%UserQuietInstCmd%', 'SourceFiles=SourceFiles',
+  '[Strings]',
+  `InstallPrompt=Install SnowDev ${VERSION} for this user?`,
+  'DisplayLicense=', 'FinishMessage=',
+  `TargetName=${target}`,
+  'FriendlyName=SnowDev setup',
+  // /Q (quiet) runs the QuietInstCmd lines instead of AppLaunched, so all three are the same.
+  `AppLaunched=${INSTALL}`, 'PostInstallCmd=<None>', `AdminQuietInstCmd=${INSTALL}`, `UserQuietInstCmd=${INSTALL}`,
+  'FILE0="install.ps1"', 'FILE1="SnowDev.zip"',
+  '[SourceFiles]', `SourceFiles0=${WORK}\\`,
+  '[SourceFiles0]', '%FILE0%=', '%FILE1%=',
+  '',
+].join('\r\n'));
+step('building the installer with IExpress (a few minutes)');
+execFileSync(IEXPRESS, ['/N', '/Q', sed], { stdio: 'inherit' });
+if (!existsSync(target)) throw new Error('IExpress did not write the installer.');
+console.log(`\nInstaller: ${target}\nApp folder: ${OUT}`);

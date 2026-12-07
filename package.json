@@ -15,6 +15,7 @@
     "harness": "node harness/cli.mjs",
     "app": "npm start --workspace=app --",
     "app:demo": "npm run demo --workspace=app",
-    "app:screenshots": "npm run screenshots --workspace=app"
+    "app:screenshots": "npm run screenshots --workspace=app",
+    "app:package": "npm run package:win --workspace=app"
   }
 }
