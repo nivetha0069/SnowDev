@@ -5,5 +5,5 @@ https://github.com/microsoft/vscode-codicons, by Microsoft, licensed under CC BY
 The marks are trademarks of Anthropic and OpenAI. SnowDev shows them only to say which agent a role runs:
 Claude Code or Codex.
 
-snowdev.svg is SnowDev's own mark, drawn for this app: three woven loops around a spark that is also a
-snowflake. It is not either company's logo and does not use their marks.
+snowdev.svg is SnowDev's own mark, drawn for this app: a leaping gazelle in heat colours with lime horns.
+It is not either company's logo and does not use their marks.

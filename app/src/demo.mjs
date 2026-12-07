@@ -71,7 +71,7 @@ function script(role, slug, title) {
     ...steps.map((s) => (typeof s === 'string'
       ? { type: 'assistant', message: { content: [{ type: 'text', text: s }] } }
       : { type: 'assistant', message: { content: [{ type: 'tool_use', name: s[0], input: s[1] }] } })),
-    { type: 'result', subtype: 'success', duration_ms: 182_000, num_turns: steps.length + 2, usage: { input_tokens: 48_210, output_tokens: 6_034, cache_read_input_tokens: 120_400 } },
+    { type: 'result', subtype: 'success', duration_ms: 182_000, num_turns: steps.length + 2, total_cost_usd: 1.84, usage: { input_tokens: 48_210, output_tokens: 6_034, cache_read_input_tokens: 120_400 } },
   ];
   const codex = (steps) => [
     { type: 'thread.started', thread_id: 'demo' },

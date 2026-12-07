@@ -76,6 +76,11 @@ agent ran it.
 - **Not independent.** A tester or the reviewer set to the developer's agent is marking its own side's work, so its
   lane says its findings are no longer independent of the build. The harness logs a `! ` line for this too.
 
+Once a role has run, its lane also shows what the run used, from the `usage-<role>.json` the harness leaves in the
+run folder: minutes, turns, tokens in and out, and the list price, or "no price" when the agent gives none (Codex
+logs no price, so its `cost_usd` is null). The developer's test round writes the developer's file, so only the
+developer's lane shows it. Harnesses that write no usage files show no usage line.
+
 This needs a harness with `roleAgents`; with an older one the pickers are hidden and the app refuses an agent
 override, because an older harness would quietly run the default.
 

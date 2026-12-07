@@ -718,3 +718,51 @@ h1 { text-shadow: 0 0 40px var(--glow-text); }
 .agent-pick { font: inherit; font-size: 13px; font-weight: 600; padding: 7px 10px; border-radius: 10px; border: 2px solid var(--line-2); background: var(--surface-2); color: var(--ink); }
 .agent-list { display: grid; gap: 10px; margin-top: 12px; }
 .agent-line { display: grid; grid-template-columns: 220px 220px auto; align-items: center; gap: 12px; }
+
+/* ==== mandarin ======================================================================================================
+   The second contrast colour, a bright mandarin orange. Lime is what needs you; mandarin is what is happening now and
+   what to keep an eye on: a role running, a role that ran out of tokens, a checker that isn't independent. It also
+   warms the aurora and the headline shimmer, and Claude's mark wherever a lane says which agent it runs on. Near-black
+   text on it, like the lime. */
+
+:root { --mandarin: #ff8a1f; --mandarin-hi: #ffa64d; --mandarin-deep: #e86a00; --mandarin-ink: #0b0614; --warn-soft: #fff1e3; --warn-ink: #b34d00; }
+@media (prefers-color-scheme: dark) { :root { --warn-soft: #24120a; --warn-ink: #ffb46e; } }
+
+/* running */
+.chip.run { background: var(--mandarin); color: var(--mandarin-ink); }
+.chip.run::before { background: var(--mandarin-ink); }
+.count.live { background: var(--mandarin); color: var(--mandarin-ink); }
+.lane.running { border-color: var(--mandarin); box-shadow: 0 0 0 1px var(--mandarin), 0 20px 60px -22px rgba(255, 138, 31, 0.7); }
+
+/* keep an eye on it */
+.chip.warn { background: var(--mandarin); color: var(--mandarin-ink); }
+.mark.warn { background: var(--mandarin); color: var(--mandarin-ink); }
+.msg.warn { background: var(--warn-soft); border-color: var(--mandarin); }
+.msg.warn::before { background: var(--mandarin); }
+.msg.warn h3 { color: var(--warn-ink); }
+.toast.warn::before { background: var(--mandarin); }
+
+/* Claude's mark in mandarin, Codex's stays purple */
+.agent[data-agent="claude"] .agent-logo { background: var(--mandarin-deep); }
+@media (prefers-color-scheme: dark) { .agent[data-agent="claude"] .agent-logo { background: var(--mandarin); } }
+
+/* a warm ember in the aurora and on the hero cards */
+body::before {
+  background:
+    radial-gradient(30% 35% at 70% 20%, #6d28d9 0%, transparent 70%),
+    radial-gradient(28% 32% at 30% 75%, #a21caf 0%, transparent 70%),
+    radial-gradient(35% 40% at 85% 80%, #4338ca 0%, transparent 70%),
+    radial-gradient(18% 22% at 92% 8%, rgba(255, 138, 31, 0.75) 0%, transparent 70%),
+    radial-gradient(25% 30% at 45% 40%, #3d1a7d 0%, transparent 70%);
+}
+.card.next, .card.summary, .signbar {
+  background: linear-gradient(180deg, transparent 0%, rgba(14, 7, 30, 0.35) 45%, #0e0720 100%),
+    radial-gradient(26% 46% at 100% 0%, rgba(255, 138, 31, 0.55) 0%, transparent 72%), var(--holo), #1b0b3f;
+}
+h1 .accent { background-image: linear-gradient(100deg, #6d32e0 0%, #a21caf 22%, #ff8a1f 40%, #c4b5fd 58%, #6d32e0 78%, #a21caf 100%); }
+@media (prefers-color-scheme: dark) {
+  h1 .accent { background-image: linear-gradient(100deg, #c4b5fd 0%, #ffffff 20%, #ffa64d 38%, #a78bfa 58%, #e9a8ff 76%, #c4b5fd 100%); }
+}
+
+/* what a role's last run used: time, tokens, and the list price or "no price" */
+.usage { margin: 10px 0 0; font: 500 12px/1.5 var(--mono); color: var(--ink-2); }

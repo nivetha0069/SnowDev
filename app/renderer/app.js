@@ -147,7 +147,7 @@ const STATUS = {
   problems: ['Finished, changes not saved', 'bad'],
   stopped: ['Stopped', 'note'],
   failed: ['Failed', 'bad'],
-  limited: ['Out of tokens', 'bad'],
+  limited: ['Out of tokens', 'warn'],
 };
 
 /** What a refusal means and where to go about it. */
@@ -848,8 +848,9 @@ async function tabBoard(body, ctx) {
   const { run } = ctx;
   body.append(h('p.lead', 'The roles, each working alone in its own sandbox and handing over through files in the run folder. Start them in order; any that can\'t start yet tell you why.'));
   const sessions = await api.roleSessions(run.slug);
-  const board = { slug: run.slug, run, lanes: {}, installSlot: h('div.install-slot'), agents: null };
+  const board = { slug: run.slug, run, lanes: {}, installSlot: h('div.install-slot'), agents: null, usage: {} };
   if (state.info?.features?.agents) board.agents = await api.roleAgents().catch(() => null);
+  await loadUsage(board);
   body.append(board.installSlot);
   drawInstall(board);
   const grid = h('div.board');
@@ -944,6 +945,37 @@ function pastText(r) {
   return `Finished ${when(r.finished)}`;
 }
 
+/**
+ * What each role's last run used, from the usage-<role>.json the harness leaves in the run folder: { agent, usage,
+ * cost_usd, duration_ms, num_turns }. cost_usd is null when the agent's log has no price (Codex). Older harnesses
+ * write none, and then the lanes show nothing.
+ */
+async function loadUsage(board) {
+  const names = Object.keys(board.run.files || {}).filter((f) => /^usage-.+\.json$/.test(f));
+  const out = {};
+  await Promise.all(names.map(async (f) => {
+    try { out[f.slice('usage-'.length, -'.json'.length)] = JSON.parse(await api.readRunFile(board.slug, f)); } catch { /* unreadable: leave it out */ }
+  }));
+  board.usage = out;
+}
+
+const thousands = (n) => Number(n || 0).toLocaleString('en-GB');
+
+/** One line for a lane: who ran it, how long, the tokens, and the list price or "no price". */
+function usageText(u) {
+  const t = u.usage || {};
+  // Claude counts cache reads and writes apart from input_tokens; Codex's input_tokens already include its cache.
+  const tokensIn = (t.input_tokens || 0) + (t.cache_read_input_tokens || 0) + (t.cache_creation_input_tokens || 0);
+  const mins = u.duration_ms ? Math.max(1, Math.round(u.duration_ms / 60000)) : null;
+  const bits = [
+    mins ? `${mins} min` : null,
+    u.num_turns ? `${u.num_turns} turns` : null,
+    `${thousands(tokensIn)} tokens in, ${thousands(t.output_tokens)} out`,
+    typeof u.cost_usd === 'number' ? `$${u.cost_usd.toFixed(2)} at list price` : 'no price',
+  ].filter(Boolean);
+  return `Last run${u.agent ? ` on ${agentName(u.agent)}` : ''}: ${bits.join(', ')}`;
+}
+
 function laneStatus(board, lane) {
   const s = lane.session;
   if (s) return STATUS[s.status] || [s.status, 'plain'];
@@ -986,6 +1018,8 @@ function drawLane(board, lane) {
   const all = board.agents?.agents || ['claude', 'codex'];
   const others = all.filter((a) => a !== ranOn);
   const canSwitch = Boolean(board.agents);
+  // The test round writes the developer's usage file too, so only the developer's own lane shows it.
+  const used = lane.role === 'developer:test' ? null : board.usage?.[lane.role];
   const start = actionButton(s || past ? 'Start again' : 'Start', 'Starting…', 'primary', () => startLane(board, lane), { disabled: live, 'data-action': 'start' });
   const startOn = (a, label) => actionButton(label || `Start again on ${agentName(a)}`, 'Starting…', 'primary', () => startLane(board, lane, { agent: a }), { 'data-action': `start-on-${a}` });
 
@@ -1023,7 +1057,7 @@ function drawLane(board, lane) {
   // Out of tokens: the partial work stays in the worktree for the other agent.
   const limited = s ? s.result?.limited : past?.limited;
   if (limited && !live) {
-    parts.push(msg('bad', `${agentName(ranOn)} ran out of tokens`,
+    parts.push(msg('warn', `${agentName(ranOn)} ran out of tokens`,
       `Its partial work stays in the worktree. ${canSwitch && others.length ? `Start the role again on ${agentName(others[0])} to carry on.` : 'Start it again when the tokens are back.'}`,
       canSwitch && others.length ? h('div.btn-row', others.map((a) => startOn(a))) : null));
   }
@@ -1031,7 +1065,7 @@ function drawLane(board, lane) {
   if (CHECKERS.includes(lane.role) && canSwitch) {
     const dev = board.agents.roles?.developer?.current;
     if (dev && agents.current === dev) {
-      parts.push(msg('note', 'Not independent of the build', `${info.name} runs on ${agentName(dev)}, the same agent as the developer, so its findings are no longer independent of the build. Switch it back to ${agentName(agents.default)} for an independent check.`));
+      parts.push(msg('warn', 'Not independent of the build', `${info.name} runs on ${agentName(dev)}, the same agent as the developer, so its findings are no longer independent of the build. Switch it back to ${agentName(agents.default)} for an independent check.`));
     }
   }
   const problems = s ? s.result?.problems : past?.problems;
@@ -1062,6 +1096,7 @@ function drawLane(board, lane) {
         h('span.agent', { 'data-agent': live ? ranOn : agents.current }, h('span.agent-logo', { 'aria-hidden': 'true' }),
           live ? `Running on ${agentName(ranOn)}` : `Runs ${agentName(agents.current)}`),
         picker),
+      used && !live ? h('p.usage', { 'data-usage': lane.role }, usageText(used)) : null,
       h('div.btn-row', start, stop)),
     h('div.lane-body', parts, lines.length ? h('div.lane-foot',
       h('span.quiet', `${lines.length} lines of output`),
@@ -1085,7 +1120,7 @@ api.onRole((p) => {
       if (p.session.status === 'finished') toast(`${who.name} finished.`);
       else if (p.session.status === 'failed' || p.session.status === 'problems') toast(`${who.name} ran into a problem. Open its lane to see why.`, 'bad');
       else if (p.session.status === 'stopped') toast(`${who.name} stopped.`, 'note');
-      else if (p.session.status === 'limited') toast(`${who.name} ran out of tokens. Open its lane to start it on the other agent.`, 'bad');
+      else if (p.session.status === 'limited') toast(`${who.name} ran out of tokens. Open its lane to start it on the other agent.`, 'warn');
     }
   }
   const board = state.board;
@@ -1117,7 +1152,7 @@ api.onRole((p) => {
       api.readRun(board.slug).then((run) => {
         if (state.board !== board) return;
         board.run = run;
-        redrawBoard(board);
+        return loadUsage(board).then(() => { if (state.board === board) redrawBoard(board); });
       }).catch(() => drawLane(board, lane));
     } else {
       drawLane(board, lane);
