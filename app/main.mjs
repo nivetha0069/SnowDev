@@ -44,7 +44,7 @@ function writePrefs(p) {
 
 // Light, dark or the system's choice. Chromium then reports it as prefers-color-scheme, and the title bar follows.
 const THEMES = ['system', 'light', 'dark'];
-const pageColour = () => (nativeTheme.shouldUseDarkColors ? '#08070c' : '#f4f2ed');
+const pageColour = () => (nativeTheme.shouldUseDarkColors ? '#07050c' : '#ffffff');
 
 // ---- backend -----------------------------------------------------------------------------------------------------
 
@@ -152,6 +152,8 @@ function createWindow() {
       sandbox: true,
       webSecurity: true,
       spellcheck: true,
+      // Screenshots: keep drawing even when the window is behind others, so each capture shows the new state.
+      backgroundThrottling: !args.screenshot,
     },
   });
   win.once('ready-to-show', () => win.show());
@@ -199,6 +201,8 @@ async function runScreenshots(dir) {
       throw e;
     }
     await new Promise((r) => setTimeout(r, 400));
+    win.webContents.invalidate();
+    await new Promise((r) => setTimeout(r, 120));
     const img = await win.webContents.capturePage();
     if (img.isEmpty()) throw new Error(`${step.name}: the capture is empty`);
     writeFileSync(join(dir, `${step.name}.png`), img.toPNG());
@@ -217,7 +221,7 @@ app.whenReady().then(async () => {
   menu();
   // Screenshots start light whatever this computer uses; the dark ones switch on their own.
   const theme = args.screenshot ? 'light' : readPrefs().theme;
-  nativeTheme.themeSource = THEMES.includes(theme) ? theme : 'system';
+  nativeTheme.themeSource = THEMES.includes(theme) ? theme : 'dark';
   const demo = args.demo || Boolean(readPrefs().demo);
   startBackend(demo).catch((e) => {
     dialog.showErrorBox('SnowDev could not start', e?.stack || String(e));

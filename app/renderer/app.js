@@ -85,8 +85,9 @@ function actionButton(label, busyLabel, cls, action, attrs = {}) {
   return b;
 }
 
-/** A page heading, with a small label above it. */
-const title = (kicker, text) => h('header.title', kicker ? h('span.kicker', kicker) : null, h('h1', text));
+/** A page heading: a small pill above it, and an optional second line in purple. */
+const title = (kicker, text, accent) => h('header.title', kicker ? h('span.kicker', kicker) : null,
+  h('h1', text, accent ? h('span.accent', accent) : null));
 
 /** A short note in the corner that goes away on its own. Not in screenshots: it would cover the screen. */
 function toast(text, kind = 'good') {
@@ -104,16 +105,16 @@ function toast(text, kind = 'good') {
 // Each stage has a colour of its own, and ink is the text colour that reads on it. Both are theme colours from
 // styles.css, so they change with light and dark.
 const STAGES = [
-  { id: 'new', label: 'New', colour: 'var(--blue)', ink: 'var(--on)' },
-  { id: 'crawled', label: 'Researched', colour: 'var(--blue)', ink: 'var(--on)' },
-  { id: 'criteria', label: 'Criteria', colour: 'var(--gold)', ink: 'var(--navy)' },
-  { id: 'signed-off', label: 'Signed off', colour: 'var(--green)', ink: 'var(--on)' },
-  { id: 'building', label: 'Building', colour: 'var(--green)', ink: 'var(--on)' },
-  { id: 'testing', label: 'Testing', colour: 'var(--deep)', ink: 'var(--on)' },
-  { id: 'reviewing', label: 'Reviewing', colour: 'var(--deep)', ink: 'var(--on)' },
-  { id: 'done', label: 'Done', colour: 'var(--lime)', ink: 'var(--navy)' },
+  { id: 'new', label: 'New', colour: 'var(--st-1)', ink: 'var(--on)' },
+  { id: 'crawled', label: 'Researched', colour: 'var(--st-1)', ink: 'var(--on)' },
+  { id: 'criteria', label: 'Criteria', colour: 'var(--pop)', ink: 'var(--pop-ink)' },
+  { id: 'signed-off', label: 'Signed off', colour: 'var(--st-2)', ink: 'var(--on)' },
+  { id: 'building', label: 'Building', colour: 'var(--st-2)', ink: 'var(--on)' },
+  { id: 'testing', label: 'Testing', colour: 'var(--st-3)', ink: 'var(--on)' },
+  { id: 'reviewing', label: 'Reviewing', colour: 'var(--st-3)', ink: 'var(--on)' },
+  { id: 'done', label: 'Done', colour: 'var(--st-4)', ink: 'var(--st-4-ink)' },
 ];
-const stageInfo = (stage) => (stage === 'gated' ? { colour: 'var(--red)', ink: 'var(--on)' } : STAGES.find((s) => s.id === stage) || STAGES[0]);
+const stageInfo = (stage) => (stage === 'gated' ? { colour: 'var(--bad)', ink: 'var(--on)' } : STAGES.find((s) => s.id === stage) || STAGES[0]);
 const stageIndex = (stage) => (stage === 'gated' ? STAGES.length - 1 : STAGES.findIndex((s) => s.id === stage));
 const stageLabel = (stage) => (stage === 'gated' ? 'Proof check failed' : STAGES.find((s) => s.id === stage)?.label || stage);
 
@@ -210,7 +211,7 @@ async function refreshRunCount() {
 
 async function viewSetup(page) {
   page.append(
-    title('Before you start', 'Setup check'),
+    title('Before you start', 'Setup', 'check'),
     h('p.lead', 'Let\'s make sure this computer is ready to turn stories into ServiceNow apps. Each line is one thing SnowDev needs; a "note" is nice to have, not required.'),
   );
   const summary = h('div.card.summary', h('p.muted', 'Checking this computer…'));
@@ -328,7 +329,7 @@ async function viewSettings(page) {
       });
       return h('label.choice', { for: `theme-${id}`, 'data-theme': id }, input, h('span.swatch', { 'aria-hidden': 'true' }), h('span', label));
     })),
-    h('p.muted.small', 'Dark is black and white with purple. "Same as Windows" follows the colour mode in Windows settings.'),
+    h('p.muted.small', 'Dark is black with deep purple; light is white with deep purple. "Same as Windows" follows the colour mode in Windows settings.'),
     themeStatus));
 
   const toggle = h('input', { type: 'checkbox', checked: info.demo, disabled: info.demoForced, id: 'demo-toggle' });
@@ -356,7 +357,7 @@ async function viewSettings(page) {
 // ---- 2. new story ------------------------------------------------------------------------------------------------
 
 async function viewNew(page) {
-  page.append(title('Step one', 'New story'), h('p.lead', 'Paste the user story as you received it. SnowDev keeps it word for word, gives it its own branch in the app repository, and walks you through the rest.'));
+  page.append(title('Step one', 'New', 'story'), h('p.lead', 'Paste the user story as you received it. SnowDev keeps it word for word, gives it its own branch in the app repository, and walks you through the rest.'));
   const titleInput = h('input', { type: 'text', id: 'story-title', placeholder: 'Taken from the first line if you leave it empty' });
   const story = h('textarea', { id: 'story-text', rows: 9, placeholder: 'As a … I want … so that …\n\nAdd any links the story mentions: the crawler reads them.' });
   const crawl = h('input', { type: 'checkbox', checked: true, id: 'story-crawl' });
@@ -404,11 +405,12 @@ function miniSteps(stage) {
   return h('div.mini-steps', { 'aria-hidden': 'true' }, STAGES.map((s, i) => h(`span${stage === 'gated' && i === at ? '.bad' : i < at || stage === 'done' ? '.done' : i === at ? '.now' : ''}`)));
 }
 
+/** "Good afternoon," and the first name, for the two lines of the heading. */
 function greeting() {
   const hour = new Date().getHours();
   const part = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const name = (state.settings?.signer || '').trim().split(/\s+/)[0];
-  return name ? `${part}, ${name}` : part;
+  return name ? [`${part},`, name] : [part, null];
 }
 
 function stageChip(stage) {
@@ -418,7 +420,7 @@ function stageChip(stage) {
 
 async function viewStories(page) {
   const lead = h('p.lead', 'Every story SnowDev has started, newest first.');
-  page.append(h('div.head-row', h('div', title('Stories', greeting()), lead),
+  page.append(h('div.head-row', h('div', title('Stories', ...greeting()), lead),
     h('button.btn.primary', { type: 'button', onclick: () => go({ name: 'new' }) }, 'New story')));
   let runs;
   try { runs = await api.listRuns(); } catch (e) {
@@ -802,7 +804,8 @@ function drawLane(board, lane) {
   lane.el.replaceChildren(
     h('div.lane-head',
       h('div.lane-title', h('span.avatar', { 'aria-hidden': 'true' }, info.mark), h('div', h('h3', info.name), h('span.lane-id', lane.role)), h(`span.chip.${statusKind}`, statusText)),
-      h('p.lane-purpose', info.purpose, h('span.quiet', ` Runs ${info.agent}.`)),
+      h('p.lane-purpose', info.purpose),
+      h('span.agent', { 'data-agent': info.agent === 'Codex' ? 'codex' : 'claude' }, h('span.agent-logo', { 'aria-hidden': 'true' }), `Runs ${info.agent}`),
       h('div.btn-row', start, stop)),
     h('div.lane-body', parts, lines.length ? h('div.lane-foot',
       h('span.quiet', `${lines.length} lines of output`),
@@ -961,6 +964,8 @@ api.onScreenshotStep(async (step) => {
     await started;
     await SCREENSHOT_ACTIONS[step.action](step);
     await sleep(150);
+    // Let the compositor draw the new state before the main process captures it.
+    await Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), sleep(500)]);
     api.screenshotReady({ name: step.name });
   } catch (e) {
     api.screenshotReady({ name: step.name, error: e.message });

@@ -40,9 +40,13 @@ harness keeps them in `harness.json` in your `.kiwistack` folder.
 
 ![Stories in the dark theme](screenshots/15-stories-dark.png)
 
-The light theme uses navy, green and gold. The dark theme is black and white with purple. Choose one under
-Settings, Appearance, or choose "Same as Windows" to follow the colour mode in Windows settings. The choice is
-saved in the app's own preferences and also sets the window's title bar.
+Both themes use deep purple, black and white: big headings and numbers, purple hero cards with a slow iridescent
+glow behind the page, and the Claude and Codex marks faded into the background. The dark theme is the default; the
+light one is white with deep purple. Choose one under Settings, Appearance, or choose "Same as Windows" to follow
+the colour mode in Windows settings. The choice is saved in the app's own preferences and also sets the window's
+title bar.
+
+Each role on the Roles screen shows the mark of the agent it runs (Claude Code or Codex).
 
 ## Demo mode
 
@@ -80,8 +84,8 @@ quits.
 npm run app:screenshots
 ```
 
-This starts in demo mode, walks through each screen, saves 18 PNGs (13 light, then 5 dark) to `app/screenshots/`, and quits. It exits with an
-error if a screen fails or the page logs an error. If a screen fails, it also saves `failed-<name>.png`, which is
+This starts in demo mode, walks through each screen, saves 18 PNGs (13 light, then 5 dark) to `app/screenshots/`, and
+quits. It exits with an error if a screen fails or the page logs an error. If a screen fails, it also saves `failed-<name>.png`, which is
 git-ignored. To save the PNGs somewhere else, run `npm run app -- --screenshot <folder>`. A relative folder is
 resolved against the folder you ran the command from.
 
@@ -109,6 +113,10 @@ Security:
 The text font is [Inter](https://github.com/rsms/inter), and headings, numbers, file names and agent output use
 [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), the IntelliJ font. Both are in `renderer/fonts/` under
 the SIL Open Font License. The licence files are next to the fonts.
+
+The Claude and OpenAI marks in `renderer/img/` are from Microsoft's [codicons](https://github.com/microsoft/vscode-codicons)
+(CC BY 4.0), unchanged; `renderer/img/CREDITS.txt` has the details. The marks are trademarks of Anthropic and
+OpenAI, and the app uses them only to say which agent a role runs.
 
 ## Tests
 
