@@ -129,6 +129,14 @@ const ROLE_INFO = {
 };
 const ROLES = Object.keys(ROLE_INFO);
 
+/** Agents by the harness's name for them. */
+const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini' };
+const agentName = (a) => AGENT_NAMES[a] || (a ? a[0].toUpperCase() + a.slice(1) : 'its agent');
+/** The harness role a lane runs: the developer's test round is the developer. */
+const harnessRole = (lane) => (lane === 'developer:test' ? 'developer' : lane);
+/** The roles that check the build, and so should run on another agent than the developer. */
+const CHECKERS = ['tester-1', 'tester-2', 'reviewer'];
+
 const TREE_NAMES = { story: 'story branch', dev: "developer's branch", acceptance: "tester's branch" };
 
 const STATUS = {
@@ -139,6 +147,7 @@ const STATUS = {
   problems: ['Finished, changes not saved', 'bad'],
   stopped: ['Stopped', 'note'],
   failed: ['Failed', 'bad'],
+  limited: ['Out of tokens', 'bad'],
 };
 
 /** What a refusal means and where to go about it. */
@@ -319,6 +328,25 @@ async function viewSettings(page) {
     h('div.btn-row', save, h('span.muted.small', 'Saved to harness.json in your .kiwistack folder.')),
     status,
   ));
+
+  if (state.info?.features?.agents) {
+    const card = h('div.card', h('h2', 'Agents'),
+      h('p.muted.small', 'Which agent each role runs on. Switch one when an agent runs out of tokens. The testers and the reviewer check the developer\'s work, so keep them on another agent than the developer.'));
+    const list = h('div.agent-list');
+    card.append(list);
+    const draw = (ra) => {
+      list.replaceChildren(...Object.entries(ra.roles).map(([role, r]) => {
+        const select = h('select.agent-pick', { id: `agent-${role}` }, ra.agents.map((a) => h('option', { value: a, selected: a === r.current ? true : null }, `${agentName(a)}${a === r.default ? ' (default)' : ''}`)));
+        select.addEventListener('change', async () => {
+          try { draw(await api.setRoleAgent(role, select.value === r.default ? null : select.value)); toast(`${ROLE_INFO[role]?.name || role} runs on ${agentName(select.value)} from now on.`); } catch (e) { toast(e.message, 'bad'); }
+        });
+        const same = CHECKERS.includes(role) && r.current === ra.roles.developer?.current;
+        return h('label.agent-line', { for: `agent-${role}` }, h('span', ROLE_INFO[role]?.name || role), select, same ? h('span.chip.note', 'Same as the developer') : null);
+      }));
+    };
+    api.roleAgents().then(draw, (e) => list.replaceChildren(msg('bad', null, e.message)));
+    page.append(card);
+  }
 
   const info = state.info;
   const themes = [['system', 'Same as Windows'], ['light', 'Light'], ['dark', 'Dark']];
@@ -820,7 +848,8 @@ async function tabBoard(body, ctx) {
   const { run } = ctx;
   body.append(h('p.lead', 'The roles, each working alone in its own sandbox and handing over through files in the run folder. Start them in order; any that can\'t start yet tell you why.'));
   const sessions = await api.roleSessions(run.slug);
-  const board = { slug: run.slug, run, lanes: {}, installSlot: h('div.install-slot') };
+  const board = { slug: run.slug, run, lanes: {}, installSlot: h('div.install-slot'), agents: null };
+  if (state.info?.features?.agents) board.agents = await api.roleAgents().catch(() => null);
   body.append(board.installSlot);
   drawInstall(board);
   const grid = h('div.board');
@@ -906,6 +935,10 @@ function drawInstall(board) {
 /** A role's last recorded result (readRun's roles), in words. A role can exit 0 and still have its changes left
  *  uncommitted: the harness lists why in problems. */
 function pastText(r) {
+  const on = r.agent ? ` on ${agentName(r.agent)}` : '';
+  if (r.limited) return `Ran out of tokens${on} ${when(r.finished)}`;
+  if (r.code !== 0 && on) return `Ended with code ${r.code}${on} ${when(r.finished)}${r.problems?.length ? `: ${r.problems.join(' ')}` : ''}`;
+  if (on) return r.problems?.length ? `Finished${on} ${when(r.finished)}, changes not saved: ${r.problems.join(' ')}` : `Finished${on} ${when(r.finished)}`;
   if (r.code !== 0) return `Ended with code ${r.code} ${when(r.finished)}${r.problems?.length ? `: ${r.problems.join(' ')}` : ''}`;
   if (r.problems?.length) return `Finished ${when(r.finished)}, changes not saved: ${r.problems.join(' ')}`;
   return `Finished ${when(r.finished)}`;
@@ -915,8 +948,28 @@ function laneStatus(board, lane) {
   const s = lane.session;
   if (s) return STATUS[s.status] || [s.status, 'plain'];
   const past = board.run.roles[lane.role];
-  if (past) return past.code !== 0 ? [`Ended with code ${past.code}`, 'bad'] : past.problems?.length ? STATUS.problems : ['Finished', 'good'];
+  if (past) return past.limited ? STATUS.limited : past.code !== 0 ? [`Ended with code ${past.code}`, 'bad'] : past.problems?.length ? STATUS.problems : ['Finished', 'good'];
   return ['Not started', 'plain'];
+}
+
+/** The agent a lane's role runs on next: what the harness says now, else the role's usual one. */
+function laneAgent(board, lane) {
+  const r = board.agents?.roles?.[harnessRole(lane.role)];
+  if (r) return { current: r.current, default: r.default };
+  const usual = ROLE_INFO[lane.role].agent === 'Codex' ? 'codex' : 'claude';
+  return { current: usual, default: usual };
+}
+
+async function startLane(board, lane, opts) {
+  lane.refusal = null;
+  try {
+    lane.session = await api.startRole(board.slug, lane.role, opts);
+    state.running.set(`${board.slug}/${lane.role}`, lane.session.status);
+    navItems();
+  } catch (e) {
+    lane.refusal = e;
+  }
+  drawLane(board, lane);
 }
 
 function drawLane(board, lane) {
@@ -925,20 +978,31 @@ function drawLane(board, lane) {
   const live = s && ['starting', 'running', 'stopping'].includes(s.status);
   const [statusText, statusKind] = laneStatus(board, lane);
   const past = board.run.roles[lane.role];
-  const finished = s ? s.status === 'finished' : past && past.code === 0 && !past.problems?.length;
+  const finished = s ? s.status === 'finished' : past && past.code === 0 && !past.problems?.length && !past.limited;
   lane.el.className = `lane${live ? ' running' : ''}${finished ? ' done' : ''}`;
 
-  const start = actionButton(s || past ? 'Start again' : 'Start', 'Starting…', 'primary', async () => {
-    lane.refusal = null;
-    try {
-      lane.session = await api.startRole(board.slug, lane.role);
-      state.running.set(`${board.slug}/${lane.role}`, lane.session.status);
-      navItems();
-    } catch (e) {
-      lane.refusal = e;
-    }
-    drawLane(board, lane);
-  }, { disabled: live, 'data-action': 'start' });
+  const agents = laneAgent(board, lane);
+  const ranOn = s?.agent || s?.result?.agent || (s ? null : past?.agent) || agents.current;
+  const all = board.agents?.agents || ['claude', 'codex'];
+  const others = all.filter((a) => a !== ranOn);
+  const canSwitch = Boolean(board.agents);
+  const start = actionButton(s || past ? 'Start again' : 'Start', 'Starting…', 'primary', () => startLane(board, lane), { disabled: live, 'data-action': 'start' });
+  const startOn = (a, label) => actionButton(label || `Start again on ${agentName(a)}`, 'Starting…', 'primary', () => startLane(board, lane, { agent: a }), { 'data-action': `start-on-${a}` });
+
+  // The picker: which agent this role runs on from now on (setRoleAgent). The test round follows the developer.
+  let picker = null;
+  if (canSwitch && lane.role !== 'developer:test') {
+    const select = h('select.agent-pick', { 'aria-label': `Agent for ${info.name}`, disabled: live ? true : null },
+      all.map((a) => h('option', { value: a, selected: a === agents.current ? true : null }, `${agentName(a)}${a === agents.default ? ' (default)' : ''}`)));
+    select.addEventListener('change', async () => {
+      try {
+        board.agents = await api.setRoleAgent(harnessRole(lane.role), select.value === agents.default ? null : select.value);
+        toast(`${info.name} runs on ${agentName(select.value)} from now on.`);
+      } catch (e) { toast(e.message, 'bad'); }
+      for (const l of Object.values(board.lanes)) drawLane(board, l);
+    });
+    picker = h('label.agent-picker', h('span.muted.small', 'Agent'), select);
+  }
   const stop = live ? actionButton('Stop', 'Stopping…', 'danger', async () => {
     try { await api.stopRole(board.slug, lane.role); } catch (e) { lane.refusal = e; drawLane(board, lane); }
   }, { disabled: s.status === 'stopping', 'data-action': 'stop' }) : null;
@@ -950,6 +1014,26 @@ function drawLane(board, lane) {
       r.tab ? h('button.btn.small', { type: 'button', onclick: () => go({ name: 'run', slug: board.slug, tab: r.tab }) }, r.button) : null));
   }
   if (s?.error && s.status === 'failed') parts.push(msg('bad', 'The role stopped with an error', s.error.message));
+  // The agent wasn't signed in (it answered 401): say so plainly.
+  if (s?.authError && !live) {
+    parts.push(msg('bad', `${agentName(ranOn)} isn't signed in in this sandbox`,
+      `${agentName(ranOn)} answered 401 Unauthorized, so the role couldn't do its work. Sign ${agentName(ranOn)} in for this role's sandbox, then start it again${canSwitch && others.length ? `, or run it on ${agentName(others[0])} this time` : ''}.`,
+      canSwitch && others.length ? h('div.btn-row', startOn(others[0])) : null));
+  }
+  // Out of tokens: the partial work stays in the worktree for the other agent.
+  const limited = s ? s.result?.limited : past?.limited;
+  if (limited && !live) {
+    parts.push(msg('bad', `${agentName(ranOn)} ran out of tokens`,
+      `Its partial work stays in the worktree. ${canSwitch && others.length ? `Start the role again on ${agentName(others[0])} to carry on.` : 'Start it again when the tokens are back.'}`,
+      canSwitch && others.length ? h('div.btn-row', others.map((a) => startOn(a))) : null));
+  }
+  // A checker on the developer's agent can't be independent of the build.
+  if (CHECKERS.includes(lane.role) && canSwitch) {
+    const dev = board.agents.roles?.developer?.current;
+    if (dev && agents.current === dev) {
+      parts.push(msg('note', 'Not independent of the build', `${info.name} runs on ${agentName(dev)}, the same agent as the developer, so its findings are no longer independent of the build. Switch it back to ${agentName(agents.default)} for an independent check.`));
+    }
+  }
   const problems = s ? s.result?.problems : past?.problems;
   if (problems?.length) parts.push(msg('bad', 'Changes were not saved', `${problems.join(' ')} Nothing from this run was committed.`));
 
@@ -967,14 +1051,17 @@ function drawLane(board, lane) {
       requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
     }
   } else if (!lane.refusal) {
-    parts.push(h('p.quiet.idle', past ? `Last run finished ${when(past.finished)}. Its output was in an earlier session of the app.` : 'Nothing yet. Press Start when the step before it is done.'));
+    parts.push(h('p.quiet.idle', past ? `Last run${past.agent ? ` on ${agentName(past.agent)}` : ''} ended ${when(past.finished)}. Its output was in an earlier session of the app.` : 'Nothing yet. Press Start when the step before it is done.'));
   }
 
   lane.el.replaceChildren(
     h('div.lane-head',
       h('div.lane-title', h('span.avatar', { 'aria-hidden': 'true' }, info.mark), h('div', h('h3', info.name), h('span.lane-id', lane.role)), h(`span.chip.${statusKind}`, statusText)),
       h('p.lane-purpose', info.purpose),
-      h('span.agent', { 'data-agent': info.agent === 'Codex' ? 'codex' : 'claude' }, h('span.agent-logo', { 'aria-hidden': 'true' }), `Runs ${info.agent}`),
+      h('div.agent-row',
+        h('span.agent', { 'data-agent': live ? ranOn : agents.current }, h('span.agent-logo', { 'aria-hidden': 'true' }),
+          live ? `Running on ${agentName(ranOn)}` : `Runs ${agentName(agents.current)}`),
+        picker),
       h('div.btn-row', start, stop)),
     h('div.lane-body', parts, lines.length ? h('div.lane-foot',
       h('span.quiet', `${lines.length} lines of output`),
@@ -998,6 +1085,7 @@ api.onRole((p) => {
       if (p.session.status === 'finished') toast(`${who.name} finished.`);
       else if (p.session.status === 'failed' || p.session.status === 'problems') toast(`${who.name} ran into a problem. Open its lane to see why.`, 'bad');
       else if (p.session.status === 'stopped') toast(`${who.name} stopped.`, 'note');
+      else if (p.session.status === 'limited') toast(`${who.name} ran out of tokens. Open its lane to start it on the other agent.`, 'bad');
     }
   }
   const board = state.board;
@@ -1024,7 +1112,7 @@ api.onRole((p) => {
     }
   } else if (p.type === 'state') {
     Object.assign(lane.session, { ...p.session, lines: lane.session.lines });
-    if (['finished', 'problems', 'failed', 'stopped'].includes(p.session.status)) {
+    if (['finished', 'problems', 'failed', 'stopped', 'limited'].includes(p.session.status)) {
       // The run's stage and files have changed: reload the run, then redraw the lanes.
       api.readRun(board.slug).then((run) => {
         if (state.board !== board) return;

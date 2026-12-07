@@ -85,7 +85,7 @@ ipcMain.handle('info', wrap(async (b) => ok({
   platform: process.platform,
 })));
 ipcMain.handle('harness', wrap((b, name, callArgs) => b.call(String(name), Array.isArray(callArgs) ? callArgs : [])));
-ipcMain.handle('start-role', wrap((b, slug, role) => b.startRole(String(slug), String(role))));
+ipcMain.handle('start-role', wrap((b, slug, role, opts) => b.startRole(String(slug), String(role), { agent: typeof opts?.agent === 'string' ? opts.agent : null })));
 ipcMain.handle('stop-role', wrap((b, slug, role) => b.stopRole(String(slug), String(role))));
 ipcMain.handle('role-sessions', wrap(async (b, slug) => ok(b.roleSessions(String(slug)))));
 ipcMain.handle('set-demo', wrap(async (b, on) => {

@@ -31,8 +31,9 @@ npm run app:package
 
 This builds `app/dist/SnowDev-Setup-<version>.exe` (about 150 MB, a few minutes) with nothing to download: it uses
 the Electron that `npm install` already fetched, plus `tar.exe` and IExpress, which come with Windows. To bundle another copy of the harness, such as a checkout with
-changes not committed yet, add `-- --harness <folder>`. Run the setup
-file and it installs SnowDev for you alone, without admin rights, in `%LOCALAPPDATA%ProgramsSnowDev`. It adds
+changes not committed yet, add `-- --harness <folder>`; the `roles` folder beside it is bundled too, since each
+role's sandbox is set up from `roles/<role>`. Run the setup
+file and it installs SnowDev for you alone, without admin rights, in `%LOCALAPPDATA%\Programs\SnowDev`. It adds
 Start menu and desktop shortcuts, adds SnowDev to Settings, Apps so you can remove it there, and then starts it.
 `SnowDev-Setup-<version>.exe /Q` installs without asking.
 
@@ -60,6 +61,23 @@ role split it into (`stories.md`, its `## S1 …` headings), with buttons to rea
 viewer opens on the stories. On Criteria and sign-off, the `## Not in this story` list from `acceptance.md` comes
 before the criteria, in red, and the sign-off bar counts it: signing off agrees those things are left out. Scope
 documents need a harness whose `createRun` takes `scope`; with an older one New story shows only the story form.
+
+### Which agent runs each role
+
+Each lane on the Roles tab says which agent it runs on (Claude Code or Codex) and has a picker beside its Start
+button; Settings has the same pickers for every role under **Agents**, with each role's default marked. A choice is
+saved with `setRoleAgent`; setting a role back to its default clears it. Once a role has run, its lane says which
+agent ran it.
+
+- **Out of tokens.** When a role ends with `limited`, the lane says the agent ran out of tokens and offers
+  **Start again on** the other agent, for that run only.
+- **Not signed in.** When the agent itself answers 401 (not a ServiceNow call inside the run), the lane says, for
+  example, "Codex isn't signed in in this sandbox", with the same button.
+- **Not independent.** A tester or the reviewer set to the developer's agent is marking its own side's work, so its
+  lane says its findings are no longer independent of the build. The harness logs a `! ` line for this too.
+
+This needs a harness with `roleAgents`; with an older one the pickers are hidden and the app refuses an agent
+override, because an older harness would quietly run the default.
 
 ### Installing the developer's build
 

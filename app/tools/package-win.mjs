@@ -3,11 +3,14 @@
 //
 //   npm run app:package                         (from the repository root)
 //   npm run app:package -- --harness <folder>   bundle another copy of the harness (index.mjs, src/, API.md), such as
-//                                               a checkout with changes not committed yet
+//                                               a checkout with changes not committed yet, with the roles folder
+//                                               beside it (<folder>/../roles)
 //
 // Output, in app/dist/ (git-ignored):
 //   SnowDev/                       the app, ready to run: SnowDev.exe, with the app in resources/app and the harness
-//                                  in resources/harness (app/src/backend.mjs imports ../../harness/index.mjs)
+//                                  in resources/harness (app/src/backend.mjs imports ../../harness/index.mjs), and the
+//                                  roles in resources/roles: the harness's default kiwiRoot is the folder above it, and
+//                                  each role's sandbox is set up from roles/<role> (AGENTS.md, settings.json)
 //   SnowDev-Setup-<version>.exe    the installer. It installs for the current user, without admin rights, into
 //                                  %LOCALAPPDATA%\Programs\SnowDev, adds Start menu and desktop shortcuts and an entry
 //                                  in Settings > Apps so it can be removed, then starts SnowDev.
@@ -53,6 +56,10 @@ const { devDependencies, scripts, ...runtimePkg } = pkg;
 writeFileSync(join(appOut, 'package.json'), `${JSON.stringify(runtimePkg, null, 2)}\n`);
 step(`bundling the harness from ${HARNESS}`);
 for (const name of ['index.mjs', 'src', 'API.md']) cpSync(join(HARNESS, name), join(res, 'harness', name), { recursive: true });
+const ROLES = join(HARNESS, '..', 'roles');
+if (!existsSync(ROLES)) throw new Error(`No roles folder beside the harness: ${ROLES}.`);
+step(`bundling the roles from ${ROLES}`);
+cpSync(ROLES, join(res, 'roles'), { recursive: true });
 cpSync(join(ROOT, 'LICENSE'), join(OUT, 'LICENSE.snowdev.txt'));
 
 // 2. The payload: one zip (IExpress takes files, not folders) and the install script.

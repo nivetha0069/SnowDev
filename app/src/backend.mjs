@@ -13,8 +13,23 @@ const LANES = { 'developer:test': { role: 'developer', round: 'test' } };
 /** The harness functions the screens may call, by name. startRole goes through startRole below. */
 const CALLS = [
   'loadSettings', 'saveSettings', 'checkSetup', 'applyFix', 'createRun', 'listRuns', 'readRun', 'readRunFile',
-  'checkCrawlBrief', 'readAcceptance', 'saveAcceptance', 'signOff', 'recordInstall',
+  'checkCrawlBrief', 'readAcceptance', 'saveAcceptance', 'signOff', 'recordInstall', 'roleAgents', 'setRoleAgent',
 ];
+
+/**
+ * Whether a log line is the agent itself turning us away for want of a login (HTTP 401), rather than, say, a
+ * ServiceNow call the agent made answering 401: the agent's own error events, or plain text that isn't the agent's
+ * JSON output or the harness's "> " progress.
+ */
+export function isAgentAuthError(raw) {
+  const t = String(raw).trim();
+  if (!/\b401\b|unauthori[sz]ed|not (?:signed|logged) in|please (?:log|sign) ?in/i.test(t)) return false;
+  if (!t.startsWith('{')) return !t.startsWith('> ');
+  try {
+    const o = JSON.parse(t);
+    return o.type === 'error' || o.type === 'turn.failed' || (o.type === 'item.completed' && o.item?.type === 'error') || (o.type === 'result' && o.is_error === true);
+  } catch { return true; }
+}
 
 const notInHarness = (what) => ({ ok: false, code: 'NOT_IN_HARNESS', message: `This copy of the harness has no ${what} yet. Update SnowDev to a version that has it.` });
 
@@ -41,10 +56,11 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
   // createRun's parameter list: an older one takes { story, title, crawl } and would ignore a scope.
   const features = {
     installs: typeof harness.recordInstall === 'function',
+    agents: typeof harness.roleAgents === 'function',
     scope: /\bscope\b/.test(String(harnessCreateRun).slice(0, String(harnessCreateRun).indexOf(')') + 1)),
   };
 
-  const snapshot = (s) => ({ slug: s.slug, role: s.role, status: s.status, started: s.started, ended: s.ended, result: s.result, error: s.error, lines: s.lines });
+  const snapshot = (s) => ({ slug: s.slug, role: s.role, agent: s.agent, status: s.status, started: s.started, ended: s.ended, result: s.result, error: s.error, authError: s.authError, lines: s.lines });
   const publish = (s) => send('role', { slug: s.slug, role: s.role, type: 'state', session: { ...snapshot(s), lines: undefined } });
 
   function call(name, args = []) {
@@ -53,27 +69,36 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
     return asResult(() => harness[name](...args));
   }
 
-  async function startRole(slug, role) {
+  /** opts.agent runs the role on another agent this time only (harnesses with roleAgents). */
+  async function startRole(slug, role, opts = {}) {
     if (!ROLES.includes(role)) return { ok: false, code: 'BAD_ROLE', message: `There is no role called ${role}.` };
     const lane = LANES[role] || { role, round: null };
     if (lane.round && !features.installs) return notInHarness("developer's test round");
+    const agent = opts?.agent ? String(opts.agent) : null;
+    // An older startRole ignores { agent } and would quietly run the default instead.
+    if (agent && !features.agents) return notInHarness('agent switch');
     const k = key(slug, role);
     if (sessions.get(k)?.status === 'running') return { ok: false, code: 'ALREADY_RUNNING', message: `${role} is already running for this story.` };
-    const s = { slug, role, status: 'starting', started: new Date().toISOString(), ended: null, result: null, error: null, lines: [], handle: null };
+    const s = { slug, role, agent, status: 'starting', started: new Date().toISOString(), ended: null, result: null, error: null, authError: false, lines: [], handle: null };
     const onLog = (raw) => {
       const line = { raw, entries: describeLine(raw), at: Date.now() };
       s.lines.push(line);
+      if (!s.authError && isAgentAuthError(raw)) s.authError = true;
       if (s.lines.length > MAX_LINES) s.lines.splice(0, s.lines.length - MAX_LINES);
       send('role', { slug, role, type: 'line', line });
     };
-    const r = await asResult(() => harness.startRole(slug, lane.role, lane.round ? { onLog, round: lane.round } : { onLog }));
+    const r = await asResult(() => harness.startRole(slug, lane.role, { onLog, ...(lane.round ? { round: lane.round } : {}), ...(agent ? { agent } : {}) }));
     if (!r.ok) return r;
     sessions.set(k, s);
     s.handle = r.value;
     s.status = 'running';
     publish(s);
     r.value.done.then(
-      (result) => { s.result = result; s.status = s.status === 'stopping' ? 'stopped' : (result.code === 0 && !result.problems.length ? 'finished' : 'problems'); },
+      (result) => {
+        s.result = result;
+        if (result.agent) s.agent = result.agent;
+        s.status = s.status === 'stopping' ? 'stopped' : result.limited ? 'limited' : result.code === 0 && !result.problems?.length ? 'finished' : result.code === 0 ? 'problems' : 'failed';
+      },
       (e) => { s.error = { code: e?.code || 'ERROR', message: e?.message || String(e) }; s.status = e?.code === 'STOPPED' || s.status === 'stopping' ? 'stopped' : 'failed'; },
     ).finally(() => { s.ended = new Date().toISOString(); s.handle = null; publish(s); });
     return { ok: true, value: snapshot(s) };

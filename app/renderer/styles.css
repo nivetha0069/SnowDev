@@ -708,3 +708,13 @@ h1 { text-shadow: 0 0 40px var(--glow-text); }
 .kinds { margin-bottom: 18px; }
 .kinds .choice { flex: 1 1 260px; border-radius: 16px; padding: 14px 18px; align-items: flex-start; font-weight: 400; }
 .kinds .choice strong { display: block; font-weight: 800; margin-bottom: 4px; }
+
+/* which agent a role runs on, and the picker to switch it */
+.agent-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+.agent-row .agent { margin-top: 0; }
+.agent[data-agent="codex"] .agent-logo { --mark: url("img/openai.svg"); }
+.agent[data-agent="claude"] .agent-logo { --mark: url("img/claude.svg"); }
+.agent-picker { display: inline-flex; align-items: center; gap: 8px; }
+.agent-pick { font: inherit; font-size: 13px; font-weight: 600; padding: 7px 10px; border-radius: 10px; border: 2px solid var(--line-2); background: var(--surface-2); color: var(--ink); }
+.agent-list { display: grid; gap: 10px; margin-top: 12px; }
+.agent-line { display: grid; grid-template-columns: 220px 220px auto; align-items: center; gap: 12px; }
