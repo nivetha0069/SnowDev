@@ -122,6 +122,7 @@ const ROLE_INFO = {
   crawler: { name: 'Web research', mark: 'WR', agent: 'Claude Code', purpose: 'Reads the pages in the crawl brief and related rules, and writes requirements with their sources.' },
   requirements: { name: 'Requirements', mark: 'RQ', agent: 'Claude Code', purpose: 'Reads the instance, settles each requirement, and writes the acceptance criteria.' },
   developer: { name: 'Developer', mark: 'DV', agent: 'Claude Code', purpose: 'Builds the story on its own branch, to the signed-off criteria.' },
+  'developer:test': { name: 'Developer: test round', mark: 'DT', agent: 'Claude Code', purpose: 'After you install the build, runs its ATF tests on the instance, fixes what fails and rebuilds. It can\'t install.' },
   'tester-1': { name: 'Tester: write tests', mark: 'T1', agent: 'Codex', purpose: 'Writes one acceptance test per criterion, without seeing the build.' },
   'tester-2': { name: 'Tester: prove the build', mark: 'T2', agent: 'Codex', purpose: 'Runs the tests against the merged build and writes qa.md.' },
   reviewer: { name: 'Reviewer', mark: 'RV', agent: 'Codex', purpose: 'Checks security and quality, and gives a verdict.' },
@@ -149,6 +150,8 @@ const REFUSALS = {
   NO_CRAWL: { title: 'Web research is off for this story', text: 'The story was started without searching the web. Start the requirements role instead.' },
   NO_BRANCH: { title: 'A branch is missing', tab: 'criteria', button: 'Open the criteria' },
   ALREADY_RUNNING: { title: 'Already running' },
+  NOT_INSTALLED: { title: 'Install the build first', text: null },
+  NOT_IN_HARNESS: { title: 'Not in this version of SnowDev' },
 };
 
 // ---- state and navigation ------------------------------------------------------------------------------------------
@@ -307,7 +310,8 @@ async function viewSettings(page) {
 
   page.append(h('div.card',
     h('h2', 'You'),
-    text('signer', 'Your name', 'Recorded when you check a crawl brief or sign off acceptance criteria.', 'For example: Alex Morgan'),
+    text('signer', 'Your name', 'Recorded when you check a crawl brief or sign off acceptance criteria, and when you record an install.', 'For example: Alex Morgan'),
+    'sdkAlias' in s ? text('sdkAlias', 'Your now-sdk login', 'The auth alias you install with: now-sdk install --auth <alias>. It goes into the install command SnowDev shows you.', 'For example: dev-admin') : null,
     h('h2', 'Folders'),
     folder('appRepo', 'App repository', 'The Git repository of the ServiceNow app that the stories change.'),
     folder('worktrees', 'Story work folder', 'Where SnowDev keeps each story\'s branches while it runs. Keep it outside the app repository, and free of commas.'),
@@ -514,7 +518,8 @@ function nextStep(ctx) {
     case 'crawled': return ['Start the requirements role', 'The web research is done. The requirements role reads it with the instance and writes the acceptance criteria.', to('board', 'Open Roles')];
     case 'criteria': return ['Read the criteria and sign off', 'Answer the open questions, change what is wrong, then sign off. Nothing is built before that.', to('criteria', 'Open the criteria')];
     case 'signed-off': return ['Start the developer and the tester', 'They work at the same time on separate branches. The tester writes tests from the criteria without seeing the build.', to('board', 'Open Roles')];
-    case 'building': return ['Building and writing tests', 'When both have finished, the harness merges the branches and opens the pull request. That step is not in the app yet.', to('board', 'Open Roles')];
+    case 'building': if (installState(run).needed) return ['Install the build, then run the test round', 'The developer built the story but can\'t install it from its sandbox. Install it from this computer, tell SnowDev, then start the developer\'s test round.', to('board', 'Open Roles')];
+      return ['Building and writing tests', 'When both have finished, the harness merges the branches and opens the pull request. That step is not in the app yet.', to('board', 'Open Roles')];
     case 'testing': return ['Testing', 'The tester is proving the build. The reviewer goes next.', to('board', 'Open Roles')];
     case 'reviewing': return ['Reviewing', 'The reviewer is checking the build. Then the proof check runs.', to('board', 'Open Roles')];
     case 'gated': return ['The proof check found problems', 'Open gate.txt below to see what is missing. A developer fix round goes next.', null];
@@ -729,11 +734,14 @@ async function tabCriteria(body, ctx) {
 
 async function tabBoard(body, ctx) {
   const { run } = ctx;
-  body.append(h('p.lead', 'Six roles, each working alone in its own sandbox and handing over through files in the run folder. Start them in order; any that can\'t start yet tell you why.'));
+  body.append(h('p.lead', 'The roles, each working alone in its own sandbox and handing over through files in the run folder. Start them in order; any that can\'t start yet tell you why.'));
   const sessions = await api.roleSessions(run.slug);
-  const board = { slug: run.slug, run, lanes: {} };
+  const board = { slug: run.slug, run, lanes: {}, installSlot: h('div.install-slot') };
+  body.append(board.installSlot);
+  drawInstall(board);
   const grid = h('div.board');
   for (const role of ROLES) {
+    if (role === 'developer:test' && !state.info?.features?.installs) continue;
     const lane = { role, session: sessions[role], refusal: null, raw: false, el: h('div.lane', { 'data-role': role }) };
     board.lanes[role] = lane;
     drawLane(board, lane);
@@ -741,6 +749,74 @@ async function tabBoard(body, ctx) {
   }
   body.append(grid);
   state.board = board;
+}
+
+/** After the run changed: the step line, the install card, and every lane (a refusal may no longer hold). */
+function redrawBoard(board) {
+  document.querySelector('ol.steps')?.replaceWith(stepLine(board.run));
+  drawInstall(board);
+  for (const l of Object.values(board.lanes)) { l.refusal = null; drawLane(board, l); }
+}
+
+/**
+ * Whether the developer's build waits for a person to install it. The developer can't install from its sandbox when
+ * the login has MFA; its result then says needsInstall. The latest developer result (first build or test round)
+ * decides, and an install recorded after it settles it (the harness checks the commit when the test round starts).
+ */
+function installState(run) {
+  const results = ['developer', 'developer:test'].map((k) => run.roles?.[k]).filter(Boolean);
+  const latest = results.sort((a, b) => String(a.finished).localeCompare(String(b.finished))).at(-1) || null;
+  const last = (run.installs || []).at(-1) || null;
+  const pending = Boolean(latest?.needsInstall && latest.code === 0 && !latest.problems?.length);
+  const needed = pending && !(last && last.at >= latest.finished);
+  const test = run.roles?.['developer:test'];
+  // Installed, and no test round since: that is next.
+  const testNext = pending && !needed && !(test && test.finished >= last.at);
+  return { needed, testNext, last };
+}
+
+/** The developer's worktree: a sibling of the story worktree that holds the run folder (<root>/story/.kiwi/runs/<slug>). */
+function devDir(run) {
+  const m = String(run.dir || '').match(/^(.*)([\\/])story[\\/]\.kiwi[\\/]runs[\\/][^\\/]+[\\/]?$/);
+  return m ? `${m[1]}${m[2]}dev` : null;
+}
+
+function drawInstall(board) {
+  const { run } = board;
+  const st = installState(run);
+  if (st.testNext) {
+    board.installSlot.replaceChildren(msg('good', 'Installed', `${st.last.by} installed commit ${st.last.commit.slice(0, 8)} ${when(st.last.at)}. Start the developer's test round below.`));
+    return;
+  }
+  if (!st.needed) { board.installSlot.replaceChildren(); return; }
+  const dir = devDir(run);
+  const alias = (state.settings?.sdkAlias || '').trim();
+  const cmd = `${dir ? `cd "${dir}"\n` : ''}now-sdk install${alias ? ` --auth ${alias}` : ''}`;
+  const result = h('div');
+  const done = actionButton("I've installed it", 'Recording…', 'primary', async () => {
+    result.replaceChildren();
+    const name = (state.settings?.signer || '').trim();
+    if (!name) { result.replaceChildren(msg('bad', 'Your name is missing', 'Add your name in Settings first: it is recorded with the install.')); return; }
+    try {
+      const entry = await api.recordInstall(run.slug, { name });
+      toast(`Install of ${entry.commit.slice(0, 8)} recorded.`);
+      board.run = await api.readRun(run.slug);
+      redrawBoard(board);
+    } catch (e) {
+      result.replaceChildren(msg('bad', e.code === 'DIRTY' ? 'The developer\'s branch has uncommitted changes' : 'The install was not recorded', e.message));
+    }
+  }, { 'data-action': 'record-install' });
+  board.installSlot.replaceChildren(h('div.card.install',
+    h('div.kicker', 'Your turn'),
+    h('h2', 'Install the build on the instance'),
+    h('p', 'The developer changed the app but can\'t install it from its sandbox: an account with MFA has to install from this computer. Run this in a terminal, then tell SnowDev you have done it.'),
+    h('pre.cmd', cmd),
+    alias ? null : h('p.muted.small', 'Add your now-sdk login in Settings to have it in the command.'),
+    h('div.btn-row', done,
+      h('button.btn', { type: 'button', onclick: () => api.copyText(cmd).then(() => toast('Command copied.'), (e) => toast(e.message, 'bad')) }, 'Copy the command'),
+      dir ? h('button.btn', { type: 'button', onclick: () => api.showFolder(dir).catch((e) => toast(e.message, 'bad')) }, 'Open the developer\'s folder') : null),
+    result,
+  ));
 }
 
 /** A role's last recorded result (readRun's roles), in words. A role can exit 0 and still have its changes left
@@ -869,9 +945,7 @@ api.onRole((p) => {
       api.readRun(board.slug).then((run) => {
         if (state.board !== board) return;
         board.run = run;
-        document.querySelector('ol.steps')?.replaceWith(stepLine(run));
-        // What a role was refused for may have changed with the run: let the person try again.
-        for (const l of Object.values(board.lanes)) { l.refusal = null; drawLane(board, l); }
+        redrawBoard(board);
       }).catch(() => drawLane(board, lane));
     } else {
       drawLane(board, lane);

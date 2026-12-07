@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('snowdev', {
   readAcceptance: (slug) => call('readAcceptance', slug),
   saveAcceptance: (slug, text) => call('saveAcceptance', slug, text),
   signOff: (slug, opts) => call('signOff', slug, opts),
+  recordInstall: (slug, opts) => call('recordInstall', slug, opts),
 
   startRole: (slug, role) => unwrap(ipcRenderer.invoke('start-role', slug, role)),
   stopRole: (slug, role) => unwrap(ipcRenderer.invoke('stop-role', slug, role)),
@@ -37,6 +38,7 @@ contextBridge.exposeInMainWorld('snowdev', {
   pickFolder: (opts) => unwrap(ipcRenderer.invoke('pick-folder', opts || {})),
   openStoryFile: () => unwrap(ipcRenderer.invoke('open-story-file')),
   showFolder: (path) => unwrap(ipcRenderer.invoke('show-folder', path)),
+  copyText: (text) => unwrap(ipcRenderer.invoke('copy-text', String(text))),
 
   // Screenshot mode only: the main process tells the screens which state to show next.
   onScreenshotStep: (fn) => ipcRenderer.on('screenshot-step', (_e, step) => fn(step)),

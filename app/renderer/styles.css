@@ -421,7 +421,7 @@ details.edit[open] > summary { margin-bottom: 14px; }
 .lane { --role: var(--p-800); --role-ink: #fff; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); display: flex; flex-direction: column; min-height: 300px; overflow: hidden; }
 .lane[data-role="crawler"] { --role: var(--p-800); }
 .lane[data-role="requirements"] { --role: var(--pop); --role-ink: var(--pop-ink); }
-.lane[data-role="developer"] { --role: var(--p-600); }
+.lane[data-role="developer"], .lane[data-role="developer:test"] { --role: var(--p-600); }
 .lane[data-role="tester-1"] { --role: var(--p-500); }
 .lane[data-role="tester-2"] { --role: var(--p-300); --role-ink: var(--p-950); }
 .lane[data-role="reviewer"] { --role: var(--p-700); }
@@ -688,3 +688,10 @@ h1 { text-shadow: 0 0 40px var(--glow-text); }
 }
 .card.next .btn.primary:hover, .summary .btn.primary:hover, .signbar .btn.gold:hover { background: var(--lime-hi); }
 .signbar .btn.gold:disabled, .signbar .btn.gold:disabled:hover { background: var(--lime); color: var(--lime-edge); }
+
+/* the install step: a command to copy, and the button that records it */
+.install-slot:empty { display: none; }
+.install-slot { margin-bottom: 20px; }
+.card.install { border: 2px solid var(--pop); }
+.card.install h2 { margin-top: 6px; }
+.cmd { font: 500 14px/1.6 var(--mono); background: var(--code-bg); color: #f3eeff; border-radius: 12px; padding: 14px 18px; margin: 14px 0; white-space: pre-wrap; word-break: break-all; user-select: all; }

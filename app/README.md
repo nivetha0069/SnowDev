@@ -50,7 +50,19 @@ The setup file isn't signed, so Windows SmartScreen may warn the first time; cho
 | Story: Overview | What comes next, the run's files with a viewer, its branches, and the roles that have run. |
 | Story: Crawl brief | Read and edit the brief, then confirm "Checked, nothing private". If a private detail is left in it, the harness refuses and says which. |
 | Story: Criteria and sign-off | Read each criterion as Given / When / Then, answer the open questions, edit acceptance.md, and sign off. |
-| Story: Roles | Six roles (web research, requirements, developer, two testers, reviewer). Start and stop each one, follow its output as a readable feed or in full, and see why a role can't start yet. |
+| Story: Roles | The roles (web research, requirements, developer, the developer's test round, two testers, reviewer). Start and stop each one, follow its output as a readable feed or in full, and see why a role can't start yet. A role that finished but whose changes weren't saved says why. |
+
+### Installing the developer's build
+
+An account with MFA can't install from a sandbox, so when the developer changes the app without a now-sdk login,
+its result says the build needs installing. The Roles tab then shows a card with the command to run in a terminal
+(`now-sdk install --auth <your login>` in the developer's folder; set the login under Settings), a button to copy
+it, and **I've installed it**, which records the install with your name (`recordInstall`). After that, start the
+**Developer: test round** lane: it runs the ATF tests on the instance, fixes what fails and rebuilds. If that
+rebuild needs installing again, the card comes back.
+
+This needs a harness with `recordInstall`. With an older one the test-round lane is hidden and the app refuses the
+test round, because an older harness would run it as a whole new developer build.
 
 ## Light and dark
 

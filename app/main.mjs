@@ -4,7 +4,7 @@
 //   electron .                   the real harness, on this machine's settings
 //   electron . --demo            demo mode: a temporary home and app repo, and a fake sbx (src/demo.mjs)
 //   electron . --screenshot DIR  demo mode, capture every screen into DIR as PNG, then quit
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, screen, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, session, shell } from 'electron';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -78,6 +78,7 @@ ipcMain.handle('info', wrap(async (b) => ok({
   demo: b.demo,
   demoBase: b.demoBase,
   demoForced: args.demo,
+  features: b.features,
   theme: nativeTheme.themeSource,
   screenshot: Boolean(args.screenshot),
   version: app.getVersion(),
@@ -117,6 +118,7 @@ ipcMain.handle('open-story-file', wrap(async () => {
   if (statSync(file).size > 2 * 1024 * 1024) return { ok: false, code: 'TOO_BIG', message: 'That file is over 2 MB; a story should be much shorter.' };
   return ok({ name: file.split(/[\\/]/).pop(), text: readFileSync(file, 'utf8') });
 }));
+ipcMain.handle('copy-text', wrap(async (_b, text) => { clipboard.writeText(String(text).slice(0, 10_000)); return ok(true); }));
 ipcMain.handle('show-folder', wrap(async (_b, path) => {
   if (typeof path !== 'string' || !existsSync(path) || !statSync(path).isDirectory()) return { ok: false, code: 'NO_FOLDER', message: "That folder doesn't exist." };
   const err = await shell.openPath(path);

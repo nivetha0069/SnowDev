@@ -5,13 +5,17 @@ import { createHarness } from '../../harness/index.mjs';
 import { describeLine } from './feed.mjs';
 import { createDemo } from './demo.mjs';
 
-export const ROLES = ['crawler', 'requirements', 'developer', 'tester-1', 'tester-2', 'reviewer'];
+/** The board's lanes. 'developer:test' is the developer's test round: startRole(slug, 'developer', { round: 'test' }). */
+export const ROLES = ['crawler', 'requirements', 'developer', 'developer:test', 'tester-1', 'tester-2', 'reviewer'];
+const LANES = { 'developer:test': { role: 'developer', round: 'test' } };
 
 /** The harness functions the screens may call, by name. startRole goes through startRole below. */
 const CALLS = [
   'loadSettings', 'saveSettings', 'checkSetup', 'applyFix', 'createRun', 'listRuns', 'readRun', 'readRunFile',
-  'checkCrawlBrief', 'readAcceptance', 'saveAcceptance', 'signOff',
+  'checkCrawlBrief', 'readAcceptance', 'saveAcceptance', 'signOff', 'recordInstall',
 ];
+
+const notInHarness = (what) => ({ ok: false, code: 'NOT_IN_HARNESS', message: `This copy of the harness has no ${what} yet. Update SnowDev to a version that has it.` });
 
 const MAX_LINES = 3000;
 
@@ -25,21 +29,28 @@ export function asResult(promise) {
  * send(event, payload) is how role progress reaches the screens: 'role' events carry
  * { slug, role, type: 'line', line } or { slug, role, type: 'state', session }.
  */
-export async function createBackend({ demo = false, send = () => {}, demoOptions = {} } = {}) {
+export async function createBackend({ demo = false, send = () => {}, demoOptions = {}, harness: given = null } = {}) {
   const d = demo ? await createDemo(demoOptions) : null;
-  const harness = d ? d.harness : createHarness();
+  const harness = d ? d.harness : given || createHarness(); // tests pass a fake harness
   const sessions = new Map();
   const key = (slug, role) => `${slug}/${role}`;
+  // Harnesses before the install step have no recordInstall, and their startRole ignores round: on those the
+  // developer's test round would be a whole new developer run, so the app refuses it instead.
+  const features = { installs: typeof harness.recordInstall === 'function' };
 
   const snapshot = (s) => ({ slug: s.slug, role: s.role, status: s.status, started: s.started, ended: s.ended, result: s.result, error: s.error, lines: s.lines });
   const publish = (s) => send('role', { slug: s.slug, role: s.role, type: 'state', session: { ...snapshot(s), lines: undefined } });
 
   function call(name, args = []) {
     if (!CALLS.includes(name)) return Promise.resolve({ ok: false, code: 'BAD_CALL', message: `The app can't call ${name}.` });
+    if (typeof harness[name] !== 'function') return Promise.resolve(notInHarness(name));
     return asResult(() => harness[name](...args));
   }
 
   async function startRole(slug, role) {
+    if (!ROLES.includes(role)) return { ok: false, code: 'BAD_ROLE', message: `There is no role called ${role}.` };
+    const lane = LANES[role] || { role, round: null };
+    if (lane.round && !features.installs) return notInHarness("developer's test round");
     const k = key(slug, role);
     if (sessions.get(k)?.status === 'running') return { ok: false, code: 'ALREADY_RUNNING', message: `${role} is already running for this story.` };
     const s = { slug, role, status: 'starting', started: new Date().toISOString(), ended: null, result: null, error: null, lines: [], handle: null };
@@ -49,7 +60,7 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
       if (s.lines.length > MAX_LINES) s.lines.splice(0, s.lines.length - MAX_LINES);
       send('role', { slug, role, type: 'line', line });
     };
-    const r = await asResult(() => harness.startRole(slug, role, { onLog }));
+    const r = await asResult(() => harness.startRole(slug, lane.role, lane.round ? { onLog, round: lane.round } : { onLog }));
     if (!r.ok) return r;
     sessions.set(k, s);
     s.handle = r.value;
@@ -82,5 +93,5 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
     d?.dispose();
   }
 
-  return { demo, demoBase: d?.base || null, harness, call, startRole, stopRole, roleSessions, runningCount, close };
+  return { demo, demoBase: d?.base || null, features, harness, call, startRole, stopRole, roleSessions, runningCount, close };
 }
