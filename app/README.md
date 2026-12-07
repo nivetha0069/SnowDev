@@ -81,6 +81,10 @@ run folder: minutes, turns, tokens in and out, and the list price, or "no price"
 logs no price, so its `cost_usd` is null). The developer's test round writes the developer's file, so only the
 developer's lane shows it. Harnesses that write no usage files show no usage line.
 
+When the crawler finishes without citing a single page (its result's `sourced` is 0), its lane says **Finished,
+nothing sourced** in mandarin, with what that means for requirements and a button to the setup check, which notes a
+missing `firecrawl` sbx server.
+
 This needs a harness with `roleAgents`; with an older one the pickers are hidden and the app refuses an agent
 override, because an older harness would quietly run the default.
 

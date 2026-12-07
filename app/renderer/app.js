@@ -148,6 +148,8 @@ const STATUS = {
   stopped: ['Stopped', 'note'],
   failed: ['Failed', 'bad'],
   limited: ['Out of tokens', 'warn'],
+  // The crawler finished but cited no page: its result's sourced is 0.
+  unsourced: ['Finished, nothing sourced', 'warn'],
 };
 
 /** What a refusal means and where to go about it. */
@@ -939,10 +941,10 @@ function pastText(r) {
   const on = r.agent ? ` on ${agentName(r.agent)}` : '';
   if (r.limited) return `Ran out of tokens${on} ${when(r.finished)}`;
   if (r.code !== 0 && on) return `Ended with code ${r.code}${on} ${when(r.finished)}${r.problems?.length ? `: ${r.problems.join(' ')}` : ''}`;
-  if (on) return r.problems?.length ? `Finished${on} ${when(r.finished)}, changes not saved: ${r.problems.join(' ')}` : `Finished${on} ${when(r.finished)}`;
+  if (on) return r.problems?.length ? `Finished${on} ${when(r.finished)}, changes not saved: ${r.problems.join(' ')}` : `Finished${on} ${when(r.finished)}${r.sourced === 0 ? ', nothing sourced' : ''}`;
   if (r.code !== 0) return `Ended with code ${r.code} ${when(r.finished)}${r.problems?.length ? `: ${r.problems.join(' ')}` : ''}`;
   if (r.problems?.length) return `Finished ${when(r.finished)}, changes not saved: ${r.problems.join(' ')}`;
-  return `Finished ${when(r.finished)}`;
+  return `Finished ${when(r.finished)}${r.sourced === 0 ? ', nothing sourced' : ''}`;
 }
 
 /**
@@ -978,9 +980,9 @@ function usageText(u) {
 
 function laneStatus(board, lane) {
   const s = lane.session;
-  if (s) return STATUS[s.status] || [s.status, 'plain'];
+  if (s) return s.status === 'finished' && s.result?.sourced === 0 ? STATUS.unsourced : STATUS[s.status] || [s.status, 'plain'];
   const past = board.run.roles[lane.role];
-  if (past) return past.limited ? STATUS.limited : past.code !== 0 ? [`Ended with code ${past.code}`, 'bad'] : past.problems?.length ? STATUS.problems : ['Finished', 'good'];
+  if (past) return past.limited ? STATUS.limited : past.code !== 0 ? [`Ended with code ${past.code}`, 'bad'] : past.problems?.length ? STATUS.problems : past.sourced === 0 ? STATUS.unsourced : ['Finished', 'good'];
   return ['Not started', 'plain'];
 }
 
@@ -1067,6 +1069,14 @@ function drawLane(board, lane) {
     if (dev && agents.current === dev) {
       parts.push(msg('warn', 'Not independent of the build', `${info.name} runs on ${agentName(dev)}, the same agent as the developer, so its findings are no longer independent of the build. Switch it back to ${agentName(agents.default)} for an independent check.`));
     }
+  }
+  // The crawler finished without citing a single page (sourced: 0): its requirements.md holds questions, not facts.
+  const sourced = s ? s.result?.sourced : past?.sourced;
+  if (sourced === 0 && !live) {
+    parts.push(msg('warn', 'Finished, nothing sourced',
+      'The crawler cited no page, so requirements.md has no requirements, only open questions. Requirements will work from the story and the instance alone. ' +
+      'If the setup check says no "firecrawl" server is registered, register it and start the crawler again.',
+      h('div.btn-row', h('button.btn.small', { type: 'button', onclick: () => go({ name: 'setup' }) }, 'Open the setup check'))));
   }
   const problems = s ? s.result?.problems : past?.problems;
   if (problems?.length) parts.push(msg('bad', 'Changes were not saved', `${problems.join(' ')} Nothing from this run was committed.`));
