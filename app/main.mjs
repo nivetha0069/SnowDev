@@ -13,6 +13,8 @@ import { SCREENSHOT_STEPS } from './src/screenshot-steps.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const INDEX = join(HERE, 'renderer', 'index.html');
+// The window and taskbar icon: SnowDev's mark on its tile (icons/, made from icons/icon.svg).
+const ICON = join(HERE, 'icons', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 
 function parseArgs(argv) {
   const out = { demo: false, screenshot: null };
@@ -143,6 +145,7 @@ function createWindow() {
     minWidth: 980,
     minHeight: 640,
     title: 'SnowDev',
+    icon: ICON,
     backgroundColor: pageColour(),
     show: false,
     webPreferences: {

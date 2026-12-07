@@ -47,7 +47,8 @@ the colour mode in Windows settings. The choice is saved in the app's own prefer
 title bar.
 
 Each role on the Roles screen shows the mark of the agent it runs (Claude Code or Codex). The SnowDev mark in the sidebar (`renderer/img/snowdev.svg`) is the app's own: three woven loops around a
-lime spark that doubles as a snowflake.
+lime spark that doubles as a snowflake. The same mark on its tile is the window and taskbar icon (`icons/`: `icon.svg` is
+the source, and `icons/render-icon.cjs` says how to remake `icon.png` and `icon.ico` from it).
 
 ## Demo mode
 
