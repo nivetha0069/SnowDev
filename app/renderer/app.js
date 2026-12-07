@@ -85,28 +85,44 @@ function actionButton(label, busyLabel, cls, action, attrs = {}) {
   return b;
 }
 
+/** A page heading, with a small label above it. */
+const title = (kicker, text) => h('header.title', kicker ? h('span.kicker', kicker) : null, h('h1', text));
+
+/** A short note in the corner that goes away on its own. Not in screenshots: it would cover the screen. */
+function toast(text, kind = 'good') {
+  if (state.info?.screenshot) return;
+  let box = document.querySelector('.toasts');
+  if (!box) { box = h('div.toasts', { role: 'status', 'aria-live': 'polite' }); document.body.append(box); }
+  const t = h(`div.toast.${kind}`, text);
+  box.append(t);
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 250); }, 3800);
+}
+
+
 // ---- words ---------------------------------------------------------------------------------------------------------
 
+// Each stage has a colour of its own; ink is the text colour that reads on it.
 const STAGES = [
-  { id: 'new', label: 'New' },
-  { id: 'crawled', label: 'Researched' },
-  { id: 'criteria', label: 'Criteria' },
-  { id: 'signed-off', label: 'Signed off' },
-  { id: 'building', label: 'Building' },
-  { id: 'testing', label: 'Testing' },
-  { id: 'reviewing', label: 'Reviewing' },
-  { id: 'done', label: 'Done' },
+  { id: 'new', label: 'New', colour: '#1f6bff', ink: '#ffffff' },
+  { id: 'crawled', label: 'Researched', colour: '#1f6bff', ink: '#ffffff' },
+  { id: 'criteria', label: 'Criteria', colour: '#ffc629', ink: '#0b1f3a' },
+  { id: 'signed-off', label: 'Signed off', colour: '#00b36b', ink: '#ffffff' },
+  { id: 'building', label: 'Building', colour: '#00b36b', ink: '#ffffff' },
+  { id: 'testing', label: 'Testing', colour: '#0b1f3a', ink: '#ffffff' },
+  { id: 'reviewing', label: 'Reviewing', colour: '#0b1f3a', ink: '#ffffff' },
+  { id: 'done', label: 'Done', colour: '#8fd400', ink: '#0b1f3a' },
 ];
+const stageInfo = (stage) => (stage === 'gated' ? { colour: '#f0384b', ink: '#ffffff' } : STAGES.find((s) => s.id === stage) || STAGES[0]);
 const stageIndex = (stage) => (stage === 'gated' ? STAGES.length - 1 : STAGES.findIndex((s) => s.id === stage));
 const stageLabel = (stage) => (stage === 'gated' ? 'Proof check failed' : STAGES.find((s) => s.id === stage)?.label || stage);
 
 const ROLE_INFO = {
-  crawler: { name: 'Web research', agent: 'Claude Code', purpose: 'Reads the pages in the crawl brief and related rules, and writes requirements with their sources.' },
-  requirements: { name: 'Requirements', agent: 'Claude Code', purpose: 'Reads the instance, settles each requirement, and writes the acceptance criteria.' },
-  developer: { name: 'Developer', agent: 'Claude Code', purpose: 'Builds the story on its own branch, to the signed-off criteria.' },
-  'tester-1': { name: 'Tester: write tests', agent: 'Codex', purpose: 'Writes one acceptance test per criterion, without seeing the build.' },
-  'tester-2': { name: 'Tester: prove the build', agent: 'Codex', purpose: 'Runs the tests against the merged build and writes qa.md.' },
-  reviewer: { name: 'Reviewer', agent: 'Codex', purpose: 'Checks security and quality, and gives a verdict.' },
+  crawler: { name: 'Web research', mark: 'WR', agent: 'Claude Code', purpose: 'Reads the pages in the crawl brief and related rules, and writes requirements with their sources.' },
+  requirements: { name: 'Requirements', mark: 'RQ', agent: 'Claude Code', purpose: 'Reads the instance, settles each requirement, and writes the acceptance criteria.' },
+  developer: { name: 'Developer', mark: 'DV', agent: 'Claude Code', purpose: 'Builds the story on its own branch, to the signed-off criteria.' },
+  'tester-1': { name: 'Tester: write tests', mark: 'T1', agent: 'Codex', purpose: 'Writes one acceptance test per criterion, without seeing the build.' },
+  'tester-2': { name: 'Tester: prove the build', mark: 'T2', agent: 'Codex', purpose: 'Runs the tests against the merged build and writes qa.md.' },
+  reviewer: { name: 'Reviewer', mark: 'RV', agent: 'Codex', purpose: 'Checks security and quality, and gives a verdict.' },
 };
 const ROLES = Object.keys(ROLE_INFO);
 
@@ -154,15 +170,15 @@ function go(route) {
 
 function navItems() {
   const live = [...state.running.values()].filter((s) => ['starting', 'running', 'stopping'].includes(s)).length;
-  const item = (label, route, active, badge, badgeClass) => h('li', h('button', { type: 'button', 'aria-current': active ? 'page' : null, onclick: () => go(route) },
-    h('span', label), badge !== undefined && badge !== null ? h(`span.count${badgeClass ? `.${badgeClass}` : ''}`, badge) : null));
+  const item = (num, label, route, active, badge, badgeClass) => h('li', h('button', { type: 'button', 'aria-current': active ? 'page' : null, onclick: () => go(route) },
+    h('span.nav-num', { 'aria-hidden': 'true' }, num), h('span.nav-label', label), badge !== undefined && badge !== null ? h(`span.count${badgeClass ? `.${badgeClass}` : ''}`, badge) : null));
   const r = state.route.name;
   $nav.replaceChildren(
-    item('Setup check', { name: 'setup' }, r === 'setup'),
-    item('New story', { name: 'new' }, r === 'new'),
-    item('Stories', { name: 'stories' }, r === 'stories' || r === 'run', live ? `${live} running` : state.runCount, live ? 'live' : null),
+    item('01', 'Setup check', { name: 'setup' }, r === 'setup'),
+    item('02', 'New story', { name: 'new' }, r === 'new'),
+    item('03', 'Stories', { name: 'stories' }, r === 'stories' || r === 'run', live ? `${live} running` : state.runCount, live ? 'live' : null),
     h('li.nav-sep', { 'aria-hidden': 'true' }),
-    item('Settings', { name: 'settings' }, r === 'settings'),
+    item('', 'Settings', { name: 'settings' }, r === 'settings'),
   );
   $foot.replaceChildren(state.info?.demo
     ? h('span.demo-badge', h('strong', 'Demo mode'), 'Made-up stories in a temporary folder. Nothing reaches ServiceNow or Docker.')
@@ -193,13 +209,14 @@ async function refreshRunCount() {
 
 async function viewSetup(page) {
   page.append(
-    h('h1', 'Setup check'),
-    h('p.lead', 'Is this computer ready to run stories? Each line below is one thing SnowDev needs. Lines marked "note" are useful but not required.'),
+    title('Before you start', 'Setup check'),
+    h('p.lead', 'Let\'s make sure this computer is ready to turn stories into ServiceNow apps. Each line is one thing SnowDev needs; a "note" is nice to have, not required.'),
   );
   const summary = h('div.card.summary', h('p.muted', 'Checking this computer…'));
   const list = h('div.card.flush');
   page.append(summary, list, h('p.muted.small', 'Folders and your name are in ', h('button.link', { type: 'button', onclick: () => go({ name: 'settings' }) }, 'Settings'), '.'));
 
+  let before = null;
   const run = async () => {
     summary.replaceChildren(h('p.muted', 'Checking this computer…'));
     let checks;
@@ -210,13 +227,20 @@ async function viewSetup(page) {
       return;
     }
     const blocking = checks.filter((c) => !c.ok && !c.optional);
+    const required = checks.filter((c) => !c.optional);
+    const okCount = required.length - blocking.length;
+    const ring = h(`div.ring${blocking.length ? '' : '.all'}`, { 'aria-hidden': 'true' }, h('span', `${okCount}/${required.length}`));
+    ring.style.setProperty('--p', String(Math.round((okCount / Math.max(1, required.length)) * 100)));
     summary.replaceChildren(
-      h('div',
-        h('h2', blocking.length ? `${blocking.length} ${blocking.length === 1 ? 'thing needs' : 'things need'} attention` : 'Ready to run stories'),
-        h('p.muted.small', blocking.length ? 'Fix the red lines, then check again. Some have a button that fixes them for you.' : 'Everything SnowDev needs is in place.')),
-      h('div.btn-row', h(`span.chip.${blocking.length ? 'bad' : 'good'}`, blocking.length ? 'Not ready' : 'Ready'),
+      ring,
+      h('div.grow',
+        h('h2', blocking.length ? `Almost there: ${blocking.length} ${blocking.length === 1 ? 'thing' : 'things'} to sort out` : 'Ready to go'),
+        h('p.muted.small', blocking.length ? 'Fix the red lines, then check again. Some have a button that does it for you.' : 'Everything SnowDev needs is in place. Time to start a story.')),
+      h('div.btn-row', blocking.length ? null : h('button.btn.primary', { type: 'button', onclick: () => go({ name: 'new' }) }, 'Start a story'),
         actionButton('Check again', 'Checking…', '', run)),
     );
+    if (before && !blocking.length) toast('Everything is ready.');
+    before = blocking.length;
     // What needs attention first, then the notes, then what is fine.
     const rank = (c) => (c.ok ? 2 : c.optional ? 1 : 0);
     const sorted = checks.map((c, i) => [c, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([c]) => c);
@@ -248,7 +272,7 @@ function checkRow(c, recheck) {
 // ---- settings ----------------------------------------------------------------------------------------------------
 
 async function viewSettings(page) {
-  page.append(h('h1', 'Settings'), h('p.lead', 'Where SnowDev finds the app and keeps each story\'s work, and the name it records when you check or sign off something.'));
+  page.append(title('Your setup', 'Settings'), h('p.lead', 'Where SnowDev finds the app and keeps each story\'s work, and the name it records when you check or sign off something.'));
   let s;
   try { s = await api.loadSettings(); } catch (e) { page.append(msg('bad', 'The settings could not be read', e.message)); return; }
   state.settings = s;
@@ -273,6 +297,7 @@ async function viewSettings(page) {
     try {
       state.settings = await api.saveSettings(partial);
       status.replaceChildren(msg('good', null, 'Saved. Run the setup check again to see whether everything is in place.'));
+      toast('Settings saved.');
     } catch (e) {
       status.replaceChildren(msg('bad', 'Not saved', e.message));
     }
@@ -315,8 +340,8 @@ async function viewSettings(page) {
 // ---- 2. new story ------------------------------------------------------------------------------------------------
 
 async function viewNew(page) {
-  page.append(h('h1', 'New story'), h('p.lead', 'Paste the user story as you received it. SnowDev keeps it word for word, starts a branch for it in the app repository, and takes you to the next step.'));
-  const title = h('input', { type: 'text', id: 'story-title', placeholder: 'Taken from the first line if you leave it empty' });
+  page.append(title('Step one', 'New story'), h('p.lead', 'Paste the user story as you received it. SnowDev keeps it word for word, gives it its own branch in the app repository, and walks you through the rest.'));
+  const titleInput = h('input', { type: 'text', id: 'story-title', placeholder: 'Taken from the first line if you leave it empty' });
   const story = h('textarea', { id: 'story-text', rows: 9, placeholder: 'As a … I want … so that …\n\nAdd any links the story mentions: the crawler reads them.' });
   const crawl = h('input', { type: 'checkbox', checked: true, id: 'story-crawl' });
   const fileNote = h('span.muted.small');
@@ -332,8 +357,9 @@ async function viewNew(page) {
     status.replaceChildren();
     if (!story.value.trim()) { status.replaceChildren(msg('bad', null, 'Paste the story first.')); story.focus(); return; }
     try {
-      const run = await api.createRun({ story: story.value, title: title.value.trim() || undefined, crawl: crawl.checked });
+      const run = await api.createRun({ story: story.value, title: titleInput.value.trim() || undefined, crawl: crawl.checked });
       await refreshRunCount();
+      toast(`"${run.title}" is under way.`);
       await go({ name: 'run', slug: run.slug, tab: run.crawl ? 'brief' : 'overview', fresh: true });
     } catch (e) {
       const toSettings = e.code === 'NO_APP_REPO' ? h('button.btn', { type: 'button', onclick: () => go({ name: 'settings' }) }, 'Open Settings') : null;
@@ -342,7 +368,7 @@ async function viewNew(page) {
   }, { id: 'story-start' });
 
   page.append(h('div.card',
-    h('label.field', { for: 'story-title' }, h('span.field-label', 'Short title'), h('span.field-help', 'Optional. It names the story\'s branch and folder.'), title),
+    h('label.field', { for: 'story-title' }, h('span.field-label', 'Short title'), h('span.field-help', 'Optional. It names the story\'s branch and folder.'), titleInput),
     h('label.field', { for: 'story-text' }, h('span.field-label', 'The story'), h('span.field-help', 'Or open a TASK.md or text file.'), story),
     h('div.btn-row', open, fileNote),
     h('div', h('br')),
@@ -359,7 +385,14 @@ async function viewNew(page) {
 
 function miniSteps(stage) {
   const at = stageIndex(stage);
-  return h('div.mini-steps', { 'aria-hidden': 'true' }, STAGES.map((s, i) => h(`span${i <= at ? (stage === 'gated' && i === at ? '.bad' : '.done') : ''}`)));
+  return h('div.mini-steps', { 'aria-hidden': 'true' }, STAGES.map((s, i) => h(`span${stage === 'gated' && i === at ? '.bad' : i < at || stage === 'done' ? '.done' : i === at ? '.now' : ''}`)));
+}
+
+function greeting() {
+  const hour = new Date().getHours();
+  const part = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const name = (state.settings?.signer || '').trim().split(/\s+/)[0];
+  return name ? `${part}, ${name}` : part;
 }
 
 function stageChip(stage) {
@@ -368,7 +401,8 @@ function stageChip(stage) {
 }
 
 async function viewStories(page) {
-  page.append(h('div.head-row', h('div', h('h1', 'Stories'), h('p.lead', 'Every story SnowDev has started, newest first.')),
+  const lead = h('p.lead', 'Every story SnowDev has started, newest first.');
+  page.append(h('div.head-row', h('div', title('Stories', greeting()), lead),
     h('button.btn.primary', { type: 'button', onclick: () => go({ name: 'new' }) }, 'New story')));
   let runs;
   try { runs = await api.listRuns(); } catch (e) {
@@ -381,10 +415,21 @@ async function viewStories(page) {
       h('button.btn.primary', { type: 'button', onclick: () => go({ name: 'new' }) }, 'Start a story')));
     return;
   }
-  page.append(h('div.card.flush', h('ul.runs', runs.map((r) => h('li', h('button.run-row', { type: 'button', 'data-slug': r.slug, onclick: () => go({ name: 'run', slug: r.slug, tab: 'overview' }) },
-    h('div', h('div.run-title', r.title), h('div.run-meta.mono', r.slug)),
-    h('div', h('div.run-meta', `Step ${stageIndex(r.stage) + 1} of ${STAGES.length}: ${stageLabel(r.stage)}`), miniSteps(r.stage)),
-    h('div.run-meta', when(r.created))))))));
+  const waiting = runs.filter((r) => r.stage === 'criteria').length;
+  const done = runs.filter((r) => r.stage === 'done').length;
+  lead.textContent = `${runs.length} ${runs.length === 1 ? 'story' : 'stories'} on the go${waiting ? `, ${waiting} waiting for your sign-off` : ''}${done ? `, ${done} done` : ''}. Newest first.`;
+  const row = (r) => {
+    const si = stageInfo(r.stage);
+    const b = h('button.run-row', { type: 'button', 'data-slug': r.slug, onclick: () => go({ name: 'run', slug: r.slug, tab: r.stage === 'criteria' ? 'criteria' : 'overview' }) },
+      h('span.run-num', { 'aria-hidden': 'true' }, String(stageIndex(r.stage) + 1).padStart(2, '0')),
+      h('div', h('div.run-title', r.title, r.stage === 'criteria' ? h('span.needs-you', 'needs you') : null), h('div.run-meta.mono', r.slug)),
+      h('div', h('div.run-meta', `Step ${stageIndex(r.stage) + 1} of ${STAGES.length}: ${stageLabel(r.stage)}`), miniSteps(r.stage)),
+      h('div.run-meta', when(r.created)));
+    b.style.setProperty('--stage-color', si.colour);
+    b.style.setProperty('--stage-ink', si.ink);
+    return h('li', b);
+  };
+  page.append(h('ul.runs', runs.map(row)));
 }
 
 const briefIsChecked = (text) => /^Checked by:[ \t]*\S[^\n]*\d{4}-\d{2}-\d{2}/m.test(text || '');
@@ -392,7 +437,7 @@ const briefIsChecked = (text) => /^Checked by:[ \t]*\S[^\n]*\d{4}-\d{2}-\d{2}/m.
 async function viewRun(page, route) {
   let run;
   try { run = await api.readRun(route.slug); } catch (e) {
-    page.append(h('button.back', { type: 'button', onclick: () => go({ name: 'stories' }) }, '← Stories'), msg('bad', 'This story could not be opened', e.message));
+    page.append(h('button.back', { type: 'button', onclick: () => go({ name: 'stories' }) }, 'All stories'), msg('bad', 'This story could not be opened', e.message));
     return;
   }
   let brief = null;
@@ -402,9 +447,9 @@ async function viewRun(page, route) {
   const ctx = { run, brief, acceptance };
 
   page.append(
-    h('button.back', { type: 'button', onclick: () => go({ name: 'stories' }) }, '← Stories'),
+    h('button.back', { type: 'button', onclick: () => go({ name: 'stories' }) }, 'All stories'),
     h('div.head-row',
-      h('div', h('h1', run.title), h('p.muted.small', h('span.mono', run.slug), ` · started ${when(run.created)}`)),
+      h('div', title(`Step ${stageIndex(run.stage) + 1} of ${STAGES.length} · ${stageLabel(run.stage)}`, run.title), h('p.muted.small', h('span.mono', run.slug), ` · started ${when(run.created)}`)),
       h('button.btn', { type: 'button', onclick: () => api.showFolder(run.dir).catch((e) => alertIn(page, e)) }, 'Open the run folder')),
     stepLine(run),
   );
@@ -432,7 +477,7 @@ function stepLine(run) {
   return h('ol.steps', { 'aria-label': `Step ${at + 1} of ${STAGES.length}: ${stageLabel(run.stage)}` }, STAGES.map((s, i) => {
     const cls = run.stage === 'gated' && i === at ? 'failed' : i < at ? 'done' : i === at ? 'current' : '';
     const label = run.stage === 'gated' && i === at ? 'Proof check failed' : s.id === 'crawled' && !run.crawl ? 'Research skipped' : s.label;
-    return h(`li${cls ? `.${cls}` : ''}`, { 'aria-current': i === at ? 'step' : null }, label);
+    return h(`li${cls ? `.${cls}` : ''}`, { 'aria-current': i === at ? 'step' : null }, h('span.bubble', { 'aria-hidden': 'true' }, run.stage === 'gated' && i === at ? '!' : String(i + 1)), h('span.step-label', label));
   }));
 }
 
@@ -462,10 +507,14 @@ function nextStep(ctx) {
 
 async function tabOverview(body, ctx, route) {
   const { run } = ctx;
-  const [title, text, button] = nextStep(ctx);
-  body.append(h('div.card', h('p.muted.small', 'Next'), h('h2', title), text ? h('p', text) : null, button));
+  const [heading, text, button] = nextStep(ctx);
+  const next = h('div.card.next', h('span.next-num', { 'aria-hidden': 'true' }, String(stageIndex(run.stage) + 1).padStart(2, '0')),
+    h('div.grow', h('div.kicker', 'Next up'), h('h2', heading), text ? h('p', text) : null), button);
+  next.style.setProperty('--stage-color', stageInfo(run.stage).colour);
+  next.style.setProperty('--stage-ink', stageInfo(run.stage).ink);
+  body.append(next);
 
-  const viewer = h('div.card.flush.viewer', h('div.empty', h('p', 'Choose a file on the left to read it here.')));
+  const viewer = h('div.card.flush.viewer', h('div.empty', h('p', 'Pick a file on the left to read it here.')));
   const names = Object.keys(run.files).sort((a, b) => order(a) - order(b) || a.localeCompare(b));
   const rows = names.map((name) => {
     const f = run.files[name];
@@ -538,6 +587,7 @@ async function tabBrief(body, ctx) {
       if (!settings.signer) await api.saveSettings({ signer: name.value.trim() }).then((s) => { state.settings = s; }).catch(() => {});
       state.briefMessage = { slug: run.slug, el: h('div.btn-row', h('button.btn.primary', { type: 'button', onclick: () => go({ name: 'run', slug: run.slug, tab: 'board' }) }, 'Go to Roles and start the crawler')) };
       void r;
+      toast('Brief checked. The crawler can start.');
       await go({ name: 'run', slug: run.slug, tab: 'brief' });
     } catch (e) {
       if (e.code === 'PRIVATE_DETAIL') {
@@ -598,11 +648,11 @@ async function tabCriteria(body, ctx) {
     body.append(h('div.card.empty', h('h2', 'No criteria in the file'), h('p', 'acceptance.md has no "### AC1 …" sections yet, so there is nothing to sign off. Add them in the text below.')));
   }
   const show = (v) => v && !/^(none|n\/a|-)$/i.test(v.trim());
-  for (const c of acc.criteria) {
+  for (const [i, c] of acc.criteria.entries()) {
     const extra = [['Definition', c.definition], ['Fact', c.fact], ['Requirement', c.requirement]].filter(([, v]) => show(v));
-    body.append(h('div.criterion', { 'data-ac': c.id },
+    body.append(h(`div.criterion.c${(i % 3) + 1}`, { 'data-ac': c.id },
       h('div.criterion-head', h('span.ac-id', c.id), h('span.criterion-title', c.title)),
-      h('dl.gwt', h('dt', 'Given'), h('dd', c.given || '—'), h('dt', 'When'), h('dd', c.when || '—'), h('dt', 'Then'), h('dd', c.then || '—')),
+      h('dl.gwt', h('dt.given', 'Given'), h('dd', c.given || '—'), h('dt.when', 'When'), h('dd', c.when || '—'), h('dt.then', 'Then'), h('dd', c.then || '—')),
       extra.length ? h('dl.extra', extra.map(([k, v]) => [h('dt', k), h('dd', v)])) : null));
   }
 
@@ -626,8 +676,8 @@ async function tabCriteria(body, ctx) {
   const name = h('input', { type: 'text', value: settings.signer || '', placeholder: 'Your name', id: 'sign-name', 'aria-label': 'Your name' });
   const why = h('span.muted.small');
   const result = h('div');
-  const confirmRow = h('div.row', { hidden: true });
-  const signBtn = h('button.btn.primary', { type: 'button', id: 'sign-off' }, 'Sign off');
+  const confirmRow = h('div.row.confirm', { hidden: true });
+  const signBtn = h('button.btn.gold', { type: 'button', id: 'sign-off' }, 'Sign off');
   function updateSign() {
     const reason = signed ? `Already signed off by ${signed.name}.`
       : !acc.criteria.length ? 'There are no criteria to sign off.'
@@ -644,6 +694,7 @@ async function tabCriteria(body, ctx) {
       actionButton('Yes, sign off', 'Signing off…', 'primary', async () => {
         try {
           await api.signOff(run.slug, { name: name.value.trim() });
+          toast('Signed off. The developer and the tester can start.');
           if (!settings.signer) await api.saveSettings({ signer: name.value.trim() }).then((s) => { state.settings = s; }).catch(() => {});
           await go({ name: 'run', slug: run.slug, tab: 'criteria' });
         } catch (e) { confirmRow.hidden = true; result.replaceChildren(msg('bad', 'Not signed off', e.message)); }
@@ -660,7 +711,7 @@ async function tabCriteria(body, ctx) {
 
 async function tabBoard(body, ctx) {
   const { run } = ctx;
-  body.append(h('p.lead', 'Each role works on its own, in a sandbox, and hands over through files in the run folder. Start them in order; a role that can\'t start yet says why.'));
+  body.append(h('p.lead', 'Six roles, each working alone in its own sandbox and handing over through files in the run folder. Start them in order; any that can\'t start yet tell you why.'));
   const sessions = await api.roleSessions(run.slug);
   const board = { slug: run.slug, run, lanes: {} };
   const grid = h('div.board');
@@ -688,7 +739,8 @@ function drawLane(board, lane) {
   const live = s && ['starting', 'running', 'stopping'].includes(s.status);
   const [statusText, statusKind] = laneStatus(board, lane);
   const past = board.run.roles[lane.role];
-  lane.el.className = `lane${live ? ' running' : ''}`;
+  const finished = s ? s.status === 'finished' : past && past.code === 0 && !past.problems?.length;
+  lane.el.className = `lane${live ? ' running' : ''}${finished ? ' done' : ''}`;
 
   const start = actionButton(s || past ? 'Start again' : 'Start', 'Starting…', 'primary', async () => {
     lane.refusal = null;
@@ -728,12 +780,12 @@ function drawLane(board, lane) {
       requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
     }
   } else if (!lane.refusal) {
-    parts.push(h('p.quiet', past ? `Last run finished ${when(past.finished)}. Its output was in an earlier session of the app.` : 'Nothing yet. Press Start when the step before it is done.'));
+    parts.push(h('p.quiet.idle', past ? `Last run finished ${when(past.finished)}. Its output was in an earlier session of the app.` : 'Nothing yet. Press Start when the step before it is done.'));
   }
 
   lane.el.replaceChildren(
     h('div.lane-head',
-      h('div.lane-title', h('div', h('h3', info.name), h('span.lane-id', lane.role)), h(`span.chip.${statusKind}`, statusText)),
+      h('div.lane-title', h('span.avatar', { 'aria-hidden': 'true' }, info.mark), h('div', h('h3', info.name), h('span.lane-id', lane.role)), h(`span.chip.${statusKind}`, statusText)),
       h('p.lane-purpose', info.purpose, h('span.quiet', ` Runs ${info.agent}.`)),
       h('div.btn-row', start, stop)),
     h('div.lane-body', parts, lines.length ? h('div.lane-foot',
@@ -750,8 +802,15 @@ function logItem(e) {
 api.onRole((p) => {
   const k = `${p.slug}/${p.role}`;
   if (p.type === 'state') {
+    const was = state.running.get(k);
     state.running.set(k, p.session.status);
     navItems();
+    const who = ROLE_INFO[p.role] || { name: p.role };
+    if (was && was !== p.session.status) {
+      if (p.session.status === 'finished') toast(`${who.name} finished.`);
+      else if (p.session.status === 'failed' || p.session.status === 'problems') toast(`${who.name} ran into a problem. Open its lane to see why.`, 'bad');
+      else if (p.session.status === 'stopped') toast(`${who.name} stopped.`, 'note');
+    }
   }
   const board = state.board;
   if (!board || board.slug !== p.slug) return;

@@ -1,0 +1,113 @@
+# SnowDev desktop app
+
+A desktop front end for the SnowDev harness (`harness/`). Every decision stays in the harness: the app shows what the
+harness reports and passes your clicks back to it. It is made for consultants rather than developers, so it uses plain
+words and tells you what to do next.
+
+![Stories](screenshots/04-stories.png)
+
+## Install and run
+
+From the repository root, on Windows (macOS and Linux work too):
+
+```powershell
+npm install
+npm run app
+```
+
+`npm install` installs Electron for `app/` only; the rest of the repository has no dependencies. Electron downloads
+its program the first time it runs. If `npm run app` says Electron is missing, run
+`node node_modules/electron/install.js` once.
+
+The app opens on the stories list, or on the setup check if there are no stories yet. Settings has the folders
+(SnowDev folder, app repository, story work folder) and the name recorded when you check a brief or sign off. The
+harness keeps them in `harness.json` in your `.kiwistack` folder.
+
+## Screens
+
+| Screen | What you do there |
+| --- | --- |
+| Setup check | See what this computer is missing, with a button for each one the harness can fix itself. |
+| Settings | Choose the folders and your name. Turn demo mode on or off. |
+| New story | Paste a story or open a TASK.md, give it a title, and choose whether to search the web first. |
+| Stories | Every story, with its step (1 to 8) and the ones waiting for you. |
+| Story: Overview | What comes next, the run's files with a viewer, its branches, and the roles that have run. |
+| Story: Crawl brief | Read and edit the brief, then confirm "Checked, nothing private". If a private detail is left in it, the harness refuses and says which. |
+| Story: Criteria and sign-off | Read each criterion as Given / When / Then, answer the open questions, edit acceptance.md, and sign off. |
+| Story: Roles | Six roles (web research, requirements, developer, two testers, reviewer). Start and stop each one, follow its output as a readable feed or in full, and see why a role can't start yet. |
+
+## Demo mode
+
+Demo mode lets you try every screen without ServiceNow, Docker or an agent. Start it with:
+
+```powershell
+npm run app -- --demo
+```
+
+Or turn it on in Settings. That choice is kept in the app's own preferences, not in `harness.json`, and the app
+restarts its screens to switch.
+
+Demo mode uses the real harness with these parts faked (`src/demo.mjs`):
+
+- **Home folder.** It uses a temporary folder with a `.kiwistack/config.json` that names a made-up instance
+  (`dev000000.service-now.com`) and app scope. Your real settings and `.kiwistack` folder are never read or written.
+- **App repository.** It uses a new, empty Git repository in that temporary folder. Branches and commits are real Git.
+- **Docker Sandboxes (`sbx`).** A fake answers `sbx` commands. Its registered ServiceNow servers start out with one
+  broken and one missing, so the setup check has something to fix. Creating, running and stopping a sandbox only
+  pretends.
+- **Agents.** Each role "runs" a script that streams output like Claude Code or Codex and writes the files the real
+  role would write: requirements.md, acceptance.md with three criteria and two open questions, a build and tests. Stop
+  works.
+- **Other tools.** `where`, `powershell` and `winget` are faked: Claude Code is found and Codex isn't.
+- **Seeded stories.** There are four stories at different steps: one needs its crawl brief checked, one waits for a
+  sign-off, one has web research off, and one is in testing. The second tester and the reviewer run after the
+  harness merges the branches, which is not built yet, so they always say "Not available yet".
+
+The temporary folder has spaces in its name on purpose, to prove paths with spaces work. It is deleted when the app
+quits.
+
+## Screenshots
+
+```powershell
+npm run app:screenshots
+```
+
+This starts in demo mode, walks through each screen, saves 13 PNGs to `app/screenshots/`, and quits. It exits with an
+error if a screen fails or the page logs an error. If a screen fails, it also saves `failed-<name>.png`, which is
+git-ignored. To save the PNGs somewhere else, run `npm run app -- --screenshot <folder>`. A relative folder is
+resolved against the folder you ran the command from.
+
+## How it fits together
+
+- `main.mjs` is the main process. It opens the window, locks it down and answers IPC calls.
+- `src/backend.mjs` calls the harness (`createHarness` from `harness/`). It allows a fixed list of calls, keeps the
+  role sessions and sends their output to the window line by line.
+- `src/feed.mjs` turns Claude Code's and Codex's JSON output into readable lines.
+- `preload.cjs` gives the page a small `window.snowdev` API. Every call returns `{ ok, value }` or
+  `{ ok: false, code, message }`, so harness error codes such as `PRIVATE_DETAIL` or `NOT_SIGNED_OFF` reach the
+  screens intact.
+- `renderer/` holds the screens in plain HTML, CSS and JavaScript, with no build step.
+
+Security:
+
+- The window runs with `contextIsolation`, `sandbox`, no Node integration and a strict Content Security Policy.
+- Only the app's own files load. Every other request is cancelled, and new windows, navigation, webviews and
+  permission requests are refused.
+- Everything the harness returns, including agent output and pages the crawler read, is shown as text and never
+  as HTML.
+
+## Fonts
+
+The text font is [Inter](https://github.com/rsms/inter), and headings, numbers, file names and agent output use
+[JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), the IntelliJ font. Both are in `renderer/fonts/` under
+the SIL Open Font License. The licence files are next to the fonts.
+
+## Tests
+
+```powershell
+node --test app/test/
+```
+
+The tests drive the backend in demo mode: setup fixes, a new story through web research, requirements, refusals,
+sign-off, the developer and the tester, and stopping a role. They also cover the output feed. The root `npm test`
+runs them with the rest of the repository's tests.

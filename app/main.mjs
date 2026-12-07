@@ -131,7 +131,7 @@ function createWindow() {
     minWidth: 980,
     minHeight: 640,
     title: 'SnowDev',
-    backgroundColor: '#f5f3ee',
+    backgroundColor: '#f4f2ed',
     show: false,
     webPreferences: {
       preload: join(HERE, 'preload.cjs'),
