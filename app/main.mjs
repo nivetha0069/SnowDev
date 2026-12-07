@@ -5,7 +5,8 @@
 //   electron . --demo            demo mode: a temporary home and app repo, and a fake sbx (src/demo.mjs)
 //   electron . --screenshot DIR  demo mode, capture every screen into DIR as PNG, then quit
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, session, shell } from 'electron';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createBackend } from './src/backend.mjs';
@@ -123,6 +124,46 @@ ipcMain.handle('show-folder', wrap(async (_b, path) => {
   if (typeof path !== 'string' || !existsSync(path) || !statSync(path).isDirectory()) return { ok: false, code: 'NO_FOLDER', message: "That folder doesn't exist." };
   const err = await shell.openPath(path);
   return err ? { ok: false, code: 'OPEN_FAILED', message: err } : ok(true);
+}));
+
+/** Starts a program apart from the app; a failure to start is logged, never thrown into the main process. */
+function launch(cmd, argv, opts) {
+  const child = spawn(cmd, argv, opts);
+  child.on('error', (e) => console.error(`Couldn't start ${cmd}: ${e.message}`));
+  child.unref();
+}
+
+/**
+ * A terminal of the person's own, in a folder: Windows Terminal when it is there, else a PowerShell window. It is a
+ * real console, so interactive commands work (sbx exec -it, codex login --device-auth, now-sdk install), and it runs
+ * with the person's own rights, apart from the app.
+ */
+function openTerminal(dir) {
+  const opts = { cwd: dir, detached: true, stdio: 'ignore' };
+  if (process.platform === 'win32') {
+    // wt.exe is an app execution alias, which existsSync can't see: look for it in its folder's listing instead.
+    const apps = join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WindowsApps');
+    let hasWt = false;
+    try { hasWt = readdirSync(apps).some((n) => n.toLowerCase() === 'wt.exe'); } catch { /* no WindowsApps folder */ }
+    if (hasWt) {
+      launch(join(apps, 'wt.exe'), ['-w', 'new', '-d', dir], opts);
+    } else {
+      // start gives PowerShell a console window of its own; spawned directly it would find no input and exit.
+      // dir is a folder that exists, and a Windows path holds no quote marks, so quoting it is enough.
+      launch(process.env.ComSpec || 'cmd.exe', ['/d', '/c', `start "SnowDev" /D "${dir}" powershell.exe -NoExit -NoLogo`],
+        { ...opts, windowsVerbatimArguments: true });
+    }
+  } else if (process.platform === 'darwin') {
+    launch('open', ['-a', 'Terminal', dir], opts);
+  } else {
+    launch('x-terminal-emulator', [], opts);
+  }
+}
+ipcMain.handle('open-terminal', wrap(async (_b, path) => {
+  if (typeof path !== 'string' || !existsSync(path) || !statSync(path).isDirectory()) return { ok: false, code: 'NO_FOLDER', message: "That folder doesn't exist." };
+  if (args.screenshot) return ok(true);
+  try { openTerminal(path); } catch (e) { return { ok: false, code: 'OPEN_FAILED', message: `The terminal didn't open: ${e.message}` }; }
+  return ok(true);
 }));
 
 // ---- window and lockdown -----------------------------------------------------------------------------------------

@@ -88,6 +88,14 @@ missing `firecrawl` sbx server.
 This needs a harness with `roleAgents`; with an older one the pickers are hidden and the app refuses an agent
 override, because an older harness would quietly run the default.
 
+### A terminal of your own
+
+Some steps need you at a prompt: `sbx mcp auth firecrawl`, `sbx exec -it <sandbox> codex login --device-auth`,
+`now-sdk install`. The Roles tab has **Open a terminal in the run folder**, and the install card has **Open a terminal
+there** for the developer's folder. Each opens Windows Terminal in a new window (or a PowerShell window where Windows
+Terminal isn't installed; Terminal on macOS). It is a real console with your own rights, apart from the app, so
+interactive commands work. The app doesn't see what you type there.
+
 ### Installing the developer's build
 
 An account with MFA can't install from a sandbox, so when the developer changes the app without a now-sdk login,

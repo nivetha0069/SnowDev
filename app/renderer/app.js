@@ -849,6 +849,10 @@ async function tabCriteria(body, ctx) {
 async function tabBoard(body, ctx) {
   const { run } = ctx;
   body.append(h('p.lead', 'The roles, each working alone in its own sandbox and handing over through files in the run folder. Start them in order; any that can\'t start yet tell you why.'));
+  // A terminal of your own in the run folder, for what the roles can't do for you: sbx mcp auth, codex login, now-sdk install.
+  body.append(h('div.btn-row.board-tools',
+    h('button.btn', { type: 'button', 'data-action': 'open-terminal', onclick: () => api.openTerminal(run.dir).catch((e) => toast(e.message, 'bad')) }, 'Open a terminal in the run folder'),
+    h('span.muted.small', 'For sbx mcp auth, codex login --device-auth or now-sdk install. It opens in its own window.')));
   const sessions = await api.roleSessions(run.slug);
   const board = { slug: run.slug, run, lanes: {}, installSlot: h('div.install-slot'), agents: null, usage: {} };
   if (state.info?.features?.agents) board.agents = await api.roleAgents().catch(() => null);
@@ -930,7 +934,8 @@ function drawInstall(board) {
     alias ? null : h('p.muted.small', 'Add your now-sdk login in Settings to have it in the command.'),
     h('div.btn-row', done,
       h('button.btn', { type: 'button', onclick: () => api.copyText(cmd).then(() => toast('Command copied.'), (e) => toast(e.message, 'bad')) }, 'Copy the command'),
-      dir ? h('button.btn', { type: 'button', onclick: () => api.showFolder(dir).catch((e) => toast(e.message, 'bad')) }, 'Open the developer\'s folder') : null),
+      dir ? h('button.btn', { type: 'button', onclick: () => api.showFolder(dir).catch((e) => toast(e.message, 'bad')) }, 'Open the developer\'s folder') : null,
+      dir ? h('button.btn', { type: 'button', 'data-action': 'terminal-dev', onclick: () => api.openTerminal(dir).catch((e) => toast(e.message, 'bad')) }, 'Open a terminal there') : null),
     result,
   ));
 }
