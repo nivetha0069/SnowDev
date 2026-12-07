@@ -481,45 +481,37 @@ details.edit[open] > summary { margin-bottom: 14px; }
 }
 
 /* ==== wrapped =======================================================================================================
-   Flat colour and sand grain, like a year-in-review poster: no glow, no blur, no shimmer, no glass. Big flat shapes in
-   the brand colours sit behind the pages and drift a little with the cursor; a coarse grain over everything gives the
-   colour its texture. Cards are solid. Under the cursor a card shows a flat disc a shade lighter than itself, and story
-   rows lean towards the cursor and stand on a hard ledge. renderer/pointer.js feeds the cursor in (--px, --py on the
-   page; --mx, --my and data-lit on the card under it). */
-
-@property --blob-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
+   Flat colour and sand grain, like a year-in-review poster: no glow, no blur, no shimmer, no glass. Sand dunes in
+   Barbie pink, flame orange and acid lime run along the foot of the window and slide with the cursor; a coarse grain
+   over everything gives the colour its texture. Cards are solid, and story rows lean towards the cursor and stand on a
+   hard ledge. renderer/pointer.js feeds the cursor in (--px, --py on the page; --tx, --ty on the story row under it). */
 
 :root {
   /* sand: grey fractal noise, blended as an overlay so it lightens and darkens the colour under it */
   --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.72' numOctaves='3' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/><feComponentTransfer><feFuncR type='linear' slope='3' intercept='-1'/><feFuncG type='linear' slope='3' intercept='-1'/><feFuncB type='linear' slope='3' intercept='-1'/></feComponentTransfer></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
   --grain-opacity: 0.3;
-  --blob: #ebe4fb;
   --ledge: var(--p-600);
-  --violet: #7c3aed;
+  /* the dunes: Barbie pink far back, flame orange, acid lime in front; a gentle slope up, a steeper fall */
+  --dune-pink: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 400' preserveAspectRatio='none'><path fill='%23ff3fa4' d='M0 250C220 200 360 120 560 110C640 106 690 150 760 190C880 255 1000 150 1180 90C1290 55 1340 120 1420 170C1490 215 1550 200 1600 185V400H0Z'/></svg>");
+  --dune-orange: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 400' preserveAspectRatio='none'><path fill='%23ff5a1f' d='M0 300C160 270 300 220 470 225C560 228 610 265 700 280C860 305 980 220 1140 205C1240 196 1290 245 1370 270C1460 297 1540 280 1600 265V400H0Z'/></svg>");
+  --dune-lime: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 400' preserveAspectRatio='none'><path fill='%23c6f432' d='M0 350C200 330 330 300 480 310C570 316 640 345 760 350C900 356 1030 315 1200 312C1320 310 1400 345 1600 335V400H0Z'/></svg>");
 }
 @media (prefers-color-scheme: dark) {
-  :root { --grain-opacity: 0.32; --blob: #1c1133; --ledge: var(--p-500); }
+  :root { --grain-opacity: 0.32; --ledge: var(--p-500); }
 }
 
-/* the shapes: a mandarin sun in the top corner and a violet moon at the bottom, far back; a lime dot and a lime ring
-   nearer; each moving its own way. They stay clear of the headlines, which run the width of the page. */
-body::before, .shell::before {
-  content: ""; position: fixed; inset: 0; pointer-events: none;
-  transition: translate 0.9s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
+/* sand dunes along the foot of the window, behind the pages: three ridges that slide at different speeds as the
+   cursor moves, the front one most, so they seem to stand at different distances */
 body::before {
-  z-index: 0;
-  background:
-    radial-gradient(circle 150px at calc(100% - 8px) 0, var(--mandarin) 0 99.5%, transparent 100%),
-    radial-gradient(circle 300px at 34% calc(100% + 150px), var(--violet) 0 99.5%, transparent 100%);
-  translate: calc(var(--px, 0) * -26px) calc(var(--py, 0) * -20px);
-}
-.shell::before {
-  z-index: -1;
-  background:
-    radial-gradient(circle 18px at calc(100% - 230px) 40px, var(--lime) 0 98%, transparent 100%),
-    radial-gradient(circle 70px at 27% calc(100% - 150px), transparent 0 52px, var(--lime) 53px 69px, transparent 70px);
-  translate: calc(var(--px, 0) * 40px) calc(var(--py, 0) * 32px);
+  content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background: var(--dune-lime), var(--dune-orange), var(--dune-pink);
+  background-repeat: no-repeat;
+  background-size: 124% 24vh, 120% 36vh, 116% 46vh;
+  background-position:
+    calc(50% + var(--px, 0) * 70px) calc(100% + var(--py, 0) * 10px),
+    calc(50% + var(--px, 0) * 40px) calc(100% + var(--py, 0) * 6px),
+    calc(50% + var(--px, 0) * 18px) 100%;
+  transition: background-position 1s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 body::after {
   content: ""; position: fixed; inset: 0; z-index: 3; pointer-events: none;
@@ -528,12 +520,10 @@ body::after {
 .shell { position: relative; z-index: 1; }
 .side { position: relative; z-index: 1; }
 
-/* solid cards; under the cursor a flat disc, a shade lighter, grows in and follows */
-.card:not(.next):not(.summary), .run-row, .lane, .criterion {
-  background-image: radial-gradient(circle var(--blob-r) at var(--mx, 50%) var(--my, 50%), var(--blob) 0 99%, transparent 100%);
-  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.22s ease, border-color 0.22s ease, --blob-r 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+/* solid cards */
+.card, .run-row, .lane, .criterion {
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.22s ease, border-color 0.22s ease;
 }
-.card[data-lit], .run-row[data-lit], .lane[data-lit], .criterion[data-lit] { --blob-r: 120px; }
 
 /* story rows lean towards the cursor and stand on a hard ledge */
 .run-row { transform: perspective(900px) rotateX(0deg) rotateY(0deg); }
@@ -544,9 +534,9 @@ body::after {
 }
 .run-row:active { transform: perspective(900px) translateY(0); box-shadow: 0 0 0 var(--ledge); }
 
-/* hero cards and the sign-off bar: one flat violet block with a mandarin sun in the corner, and heavy grain */
-.card.next, .card.summary, .signbar { position: relative; overflow: hidden; isolation: isolate;
-  background: radial-gradient(circle 150px at calc(100% + 30px) calc(100% + 40px), var(--mandarin) 0 99.5%, transparent 100%), var(--p-600); }
+/* hero cards and the sign-off bar: one flat violet block with heavy grain (no dunes: they would run under the text
+   and melt into the dunes behind the card) */
+.card.next, .card.summary, .signbar { position: relative; overflow: hidden; isolation: isolate; background: var(--p-600); }
 .card.next::after, .card.summary::after, .signbar::after {
   content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0.45; mix-blend-mode: overlay; background-image: var(--grain);
 }
@@ -587,7 +577,7 @@ h1 .accent { color: var(--mandarin-deep); }
 .nav button:hover { transform: translateX(3px); }
 
 @media (prefers-reduced-motion: reduce) {
-  body::before, .shell::before { translate: none; }
+  body::before { background-position: 50% 100%, 50% 100%, 50% 100%; }
   .run-row:hover { transform: none; }
   .nav button:hover { transform: none; }
 }
@@ -698,7 +688,7 @@ h1 .accent { color: var(--mandarin-deep); }
 /* ==== mandarin ======================================================================================================
    The second contrast colour, a bright mandarin orange. Lime is what needs you; mandarin is what is happening now and
    what to keep an eye on: a role running, a role that ran out of tokens, a checker that isn't independent. It also
-   colours the headline's second line, the sun behind the pages, and Claude's mark wherever a lane says which agent it runs on. Near-black
+   colours the headline's second line and Claude's mark wherever a lane says which agent it runs on. Near-black
    text on it, like the lime. */
 
 :root { --mandarin: #ff8a1f; --mandarin-hi: #ffa64d; --mandarin-deep: #e86a00; --mandarin-ink: #0b0614; --warn-soft: #fff1e3; --warn-ink: #b34d00; }

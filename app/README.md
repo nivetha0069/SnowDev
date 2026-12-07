@@ -119,13 +119,14 @@ test round, because an older harness would run it as a whole new developer build
 ![Stories in the dark theme](screenshots/15-stories-dark.png)
 
 Both themes use deep purple, black and white, with acid lime for what needs you and mandarin for what is running: big
-headings and numbers, flat colour with a coarse sand grain over it, solid cards, flat violet hero cards, and a few
-big flat shapes behind the pages, like a year-in-review poster. Nothing glows or blurs.
+headings and numbers, flat colour with a coarse sand grain over it, solid cards, flat violet hero cards, and sand
+dunes in Barbie pink, flame orange and acid lime along the foot of the window, like a year-in-review poster. Nothing
+glows or blurs.
 
-The screens answer the cursor (`renderer/pointer.js`): the shapes behind the page drift a little with it, the card
-or lane under it shows a flat disc a shade lighter that follows it, and story rows lean towards it on a hard ledge.
+The screens answer the cursor (`renderer/pointer.js`): the three dunes slide with it at different speeds, the front
+one most, and story rows lean towards it on a hard ledge.
 A running role has a mandarin strip marching along the top of its lane, and a lane that changes state gives a small
-bounce. With reduced motion turned on in Windows the shapes and rows stay still and nothing animates.
+bounce. With reduced motion turned on in Windows the dunes and rows stay still and nothing animates.
 
 The dark theme is the default; the
 light one is white with deep purple. Choose one under Settings, Appearance, or choose "Same as Windows" to follow
