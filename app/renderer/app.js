@@ -126,16 +126,39 @@ const ROLE_INFO = {
   'tester-1': { name: 'Tester: write tests', mark: 'T1', agent: 'Codex', purpose: 'Writes one acceptance test per criterion, without seeing the build.' },
   'tester-2': { name: 'Tester: prove the build', mark: 'T2', agent: 'Codex', purpose: 'Runs the tests against the merged build and writes qa.md.' },
   reviewer: { name: 'Reviewer', mark: 'RV', agent: 'Codex', purpose: 'Checks security and quality, and gives a verdict.' },
+  verifier: { name: 'Verifier', mark: 'VF', agent: 'Gemini 4 Neon', purpose: 'On a third model, checks that each passing acceptance test really proves its criterion. Advice only: it isn\'t part of the proof check.' },
 };
 const ROLES = Object.keys(ROLE_INFO);
 
 /** Agents by the harness's name for them. */
-const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini' };
+const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', agy: 'Gemini 4 Neon', muse: 'Muse Wonder' };
 const agentName = (a) => AGENT_NAMES[a] || (a ? a[0].toUpperCase() + a.slice(1) : 'its agent');
 /** The harness role a lane runs: the developer's test round is the developer. */
 const harnessRole = (lane) => (lane === 'developer:test' ? 'developer' : lane);
 /** The roles that check the build, and so should run on another agent than the developer. */
-const CHECKERS = ['tester-1', 'tester-2', 'reviewer'];
+const CHECKERS = ['tester-1', 'tester-2', 'reviewer', 'verifier'];
+/** Each role's default agent, for a harness that doesn't say (roleAgents gives the real ones). */
+const USUAL_AGENT = { crawler: 'claude', requirements: 'claude', developer: 'claude', 'tester-1': 'codex', 'tester-2': 'codex', reviewer: 'codex', verifier: 'agy' };
+
+/**
+ * One agent in a picker: the harness's label for it (roleAgents().about), "(default)" for the role's own, and "not run
+ * yet" for an agent nobody has run end to end here (proven: false).
+ */
+function agentOption(ra, a, def) {
+  const about = ra?.about?.[a];
+  return `${about?.label || agentName(a)}${a === def ? ' (default)' : ''}${about && about.proven === false ? ', not run yet' : ''}`;
+}
+
+/**
+ * Why an agent couldn't run, when the person has to do something in a terminal first. The harness's message names the
+ * sandbox and the exact command.
+ */
+const SETUP_PROBLEMS = {
+  NOT_SIGNED_IN: { title: (a) => `${agentName(a)} isn't signed in in this sandbox`, chip: 'Needs sign-in' },
+  NOT_SET_UP: { title: (a) => `${agentName(a)} isn't installed in this sandbox`, chip: 'Not set up' },
+  SETUP_FAILED: { title: (a) => `Setting up ${agentName(a)} in the sandbox failed`, chip: 'Setup failed' },
+};
+
 
 const TREE_NAMES = { story: 'story branch', dev: "developer's branch", acceptance: "tester's branch" };
 
@@ -163,6 +186,7 @@ const REFUSALS = {
   ALREADY_RUNNING: { title: 'Already running' },
   NOT_INSTALLED: { title: 'Install the build first', text: null },
   NOT_IN_HARNESS: { title: 'Not in this version of Stott' },
+  NO_PR: { title: 'Waiting for the pull request', text: null },
 };
 
 // ---- state and navigation ------------------------------------------------------------------------------------------
@@ -334,17 +358,22 @@ async function viewSettings(page) {
 
   if (state.info?.features?.agents) {
     const card = h('div.card', h('h2', 'Agents'),
-      h('p.muted.small', 'Which agent each role runs on. Switch one when an agent runs out of tokens. The testers and the reviewer check the developer\'s work, so keep them on another agent than the developer.'));
+      h('p.muted.small', 'Which agent each role runs on. Switch one when an agent runs out of tokens. The testers, the reviewer and the verifier check the developer\'s work, so keep them on another agent than the developer. "Not run yet" marks an agent nobody has run end to end here.'));
     const list = h('div.agent-list');
     card.append(list);
     const draw = (ra) => {
       list.replaceChildren(...Object.entries(ra.roles).map(([role, r]) => {
-        const select = h('select.agent-pick', { id: `agent-${role}` }, ra.agents.map((a) => h('option', { value: a, selected: a === r.current ? true : null }, `${agentName(a)}${a === r.default ? ' (default)' : ''}`)));
-        select.addEventListener('change', async () => {
-          try { draw(await api.setRoleAgent(role, select.value === r.default ? null : select.value)); toast(`${ROLE_INFO[role]?.name || role} runs on ${agentName(select.value)} from now on.`); } catch (e) { toast(e.message, 'bad'); }
-        });
+        const select = h('select.agent-pick', { id: `agent-${role}` }, ra.agents.map((a) => h('option', { value: a, selected: a === r.current ? true : null }, agentOption(ra, a, r.default))));
+        const set = async (agent) => {
+          try { draw(await api.setRoleAgent(role, agent === r.default ? null : agent)); toast(`${ROLE_INFO[role]?.name || role} runs on ${agentName(agent)} from now on.`); } catch (e) { toast(e.message, 'bad'); }
+        };
+        select.addEventListener('change', () => set(select.value));
         const same = CHECKERS.includes(role) && r.current === ra.roles.developer?.current;
-        return h('label.agent-line', { for: `agent-${role}` }, h('span', ROLE_INFO[role]?.name || role), select, same ? h('span.chip.note', 'Same as the developer') : null);
+        const untried = ra.about?.[r.current]?.proven === false;
+        return h('div.agent-line', h('label', { for: `agent-${role}` }, ROLE_INFO[role]?.name || role), select,
+          same ? h('span.chip.note', 'Same as the developer') : null,
+          untried ? h('span.chip.warn', 'Not run yet') : null,
+          r.current !== r.default ? h('button.link.small', { type: 'button', 'data-action': `agent-default-${role}`, onclick: () => set(r.default) }, `Back to ${agentName(r.default)}`) : null);
       }));
     };
     api.roleAgents().then(draw, (e) => list.replaceChildren(msg('bad', null, e.message)));
@@ -659,6 +688,20 @@ async function tabOverview(body, ctx, route) {
   next.style.setProperty('--stage-color', stageInfo(run.stage).colour);
   next.style.setProperty('--stage-ink', stageInfo(run.stage).ink);
   body.append(next);
+  // The verifier's verdict, apart from the proof check: it's advice, and the gate doesn't count it.
+  if (run.files['verify.md']) {
+    const card = h('div.card.advice', { id: 'verify-card' }, h('div.kicker', 'Verifier, advice only'), h('p.muted.small', 'Reading verify.md…'));
+    body.append(card);
+    api.readRunFile(run.slug, 'verify.md').then((text) => {
+      const v = readVerify(text);
+      const who = run.roles?.verifier?.agent ? ` on ${agentName(run.roles.verifier.agent)}` : '';
+      card.replaceChildren(h('div.kicker', `Verifier${who}, advice only`),
+        h('h2', v.verdict ? `${v.proved} of ${v.of} passing tests prove their criterion` : 'verify.md has no verdict line'),
+        h('p', `${v.findings.length ? `${v.findings.length} finding${v.findings.length === 1 ? '' : 's'} (${v.must} must, ${v.should} should)` : 'No findings'}` +
+          `${v.notProven ? `, ${v.notProven} not proven` : ''}. This doesn't change the proof check: gate.txt decides whether the story passes.`),
+        h('button.btn.small', { type: 'button', onclick: () => openFile('verify.md') }, 'Read verify.md'));
+    }).catch((e) => card.replaceChildren(msg('bad', null, e.message)));
+  }
 
   const viewer = h('div.card.flush.viewer', h('div.empty', h('p', 'Pick a file on the left to read it here.')));
   const names = Object.keys(run.files).sort((a, b) => order(a) - order(b) || a.localeCompare(b));
@@ -737,7 +780,7 @@ function notInStory(text) {
 }
 
 function order(name) {
-  const flow = ['scope.md', 'stories.md', 'TASK.md', 'goal.md', 'crawl-brief.md', 'requirements.md', 'recon.md', 'domain.md', 'decisions.md', 'acceptance.md', 'build.md', 'tests.md', 'qa.md', 'review.md', 'security.md', 'slop.md', 'fixes.md', 'gate.txt'];
+  const flow = ['scope.md', 'stories.md', 'TASK.md', 'goal.md', 'crawl-brief.md', 'requirements.md', 'recon.md', 'domain.md', 'decisions.md', 'acceptance.md', 'build.md', 'tests.md', 'qa.md', 'review.md', 'security.md', 'slop.md', 'verify.md', 'fixes.md', 'gate.txt'];
   const i = flow.indexOf(name);
   return i < 0 ? flow.length : i;
 }
@@ -1045,12 +1088,27 @@ function dashButton(run) {
 async function sandboxDashboard(run) {
   if (!state.info?.features?.pty) return api.openTerminal(run.dir, true).catch((e) => toast(e.message, 'bad'));
   const s = state.terms.get(run.slug);
+  // A full-screen program is showing (the dashboard itself, most likely): just put the focus back on it.
+  if (s?.alive && s.term.buffer.active.type === 'alternate') {
+    document.querySelector('section.card.term')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    s.term.focus();
+    return;
+  }
+  return runInTerminal(run, 'sbx tui');
+}
+
+/**
+ * Types cmd at the prompt of the story's terminal and runs it: Ctrl+C first clears whatever is half typed. With no
+ * terminal open it starts one in the run folder and runs cmd once the shell is up. A full-screen program in the way
+ * (the dashboard, say) is left alone, with a note to leave it first.
+ */
+async function runInTerminal(run, cmd) {
+  const s = state.terms.get(run.slug);
   if (s && s.alive) {
-    // A full-screen program is showing (the dashboard itself, most likely): just put the focus back on it. Otherwise
-    // Ctrl+C first clears whatever is half typed at the prompt. The dashboard opens over the shell; Ctrl+C, then Yes, leaves it.
-    if (s.term.buffer.active.type !== 'alternate') {
+    if (s.term.buffer.active.type === 'alternate') toast('The terminal is showing a full-screen program. Leave it first (Ctrl+C), then try again.', 'note');
+    else {
       api.termWrite(s.id, '\x03');
-      setTimeout(() => api.termWrite(s.id, 'sbx tui\r'), 120);
+      setTimeout(() => api.termWrite(s.id, `${cmd}\r`), 120);
     }
     document.querySelector('section.card.term')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     s.term.focus();
@@ -1058,7 +1116,7 @@ async function sandboxDashboard(run) {
   }
   await terminalAt(run, run.dir);
   const t = state.terms.get(run.slug);
-  if (t && !t.alive) t.first = 'sbx tui';
+  if (t && !t.alive) t.first = cmd;
 }
 
 /** Open the story's terminal in dir: start one there, or move the one that is running there. */
@@ -1100,6 +1158,7 @@ async function tabBoard(body, ctx) {
   const grid = h('div.board');
   for (const role of ROLES) {
     if (role === 'developer:test' && !state.info?.features?.installs) continue;
+    if (role === 'verifier' && !state.info?.features?.verifier) continue;
     const lane = { role, session: sessions[role], refusal: null, raw: false, el: h('div.lane', { 'data-role': role }) };
     board.lanes[role] = lane;
     drawLane(board, lane);
@@ -1202,6 +1261,11 @@ async function loadUsage(board) {
     try { out[f.slice('usage-'.length, -'.json'.length)] = JSON.parse(await api.readRunFile(board.slug, f)); } catch { /* unreadable: leave it out */ }
   }));
   board.usage = out;
+  // The verifier's verdict, from verify.md on the merged branch.
+  board.verify = null;
+  if (board.run.files?.['verify.md']) {
+    try { board.verify = readVerify(await api.readRunFile(board.slug, 'verify.md')); } catch { /* unreadable: no verdict */ }
+  }
 }
 
 const thousands = (n) => Number(n || 0).toLocaleString('en-GB');
@@ -1212,10 +1276,13 @@ function usageText(u) {
   // Claude counts cache reads and writes apart from input_tokens; Codex's input_tokens already include its cache.
   const tokensIn = (t.input_tokens || 0) + (t.cache_read_input_tokens || 0) + (t.cache_creation_input_tokens || 0);
   const mins = u.duration_ms ? Math.max(1, Math.round(u.duration_ms / 60000)) : null;
+  // Gemini (agy) counts its thinking and its cache reads apart: say so rather than fold them in.
   const bits = [
     mins ? `${mins} min` : null,
     u.num_turns ? `${u.num_turns} turns` : null,
     `${thousands(tokensIn)} tokens in, ${thousands(t.output_tokens)} out`,
+    t.thinking_tokens ? `${thousands(t.thinking_tokens)} thinking` : null,
+    t.cache_read_tokens ? `${thousands(t.cache_read_tokens)} read from cache` : null,
     typeof u.cost_usd === 'number' ? `$${u.cost_usd.toFixed(2)} at list price` : 'no price',
   ].filter(Boolean);
   return `Last run${u.agent ? ` on ${agentName(u.agent)}` : ''}: ${bits.join(', ')}`;
@@ -1223,6 +1290,8 @@ function usageText(u) {
 
 function laneStatus(board, lane) {
   const s = lane.session;
+  const setup = setupProblem(lane);
+  if (setup && !(s && ['starting', 'running', 'stopping'].includes(s.status))) return [SETUP_PROBLEMS[setup.code].chip, 'warn'];
   if (s) return s.status === 'finished' && s.result?.sourced === 0 ? STATUS.unsourced : STATUS[s.status] || [s.status, 'plain'];
   const past = board.run.roles[lane.role];
   if (past) return past.limited ? STATUS.limited : past.code !== 0 ? [`Ended with code ${past.code}`, 'bad'] : past.problems?.length ? STATUS.problems : past.sourced === 0 ? STATUS.unsourced : ['Finished', 'good'];
@@ -1233,8 +1302,22 @@ function laneStatus(board, lane) {
 function laneAgent(board, lane) {
   const r = board.agents?.roles?.[harnessRole(lane.role)];
   if (r) return { current: r.current, default: r.default };
-  const usual = ROLE_INFO[lane.role].agent === 'Codex' ? 'codex' : 'claude';
+  const usual = USUAL_AGENT[harnessRole(lane.role)] || 'claude';
   return { current: usual, default: usual };
+}
+
+/** A sign-in or install the person has to do first: from a refusal, or from the run that stopped on it. */
+function setupProblem(lane) {
+  const s = lane.session;
+  return [lane.refusal, s?.status === 'failed' ? s.error : null].find((e) => e && SETUP_PROBLEMS[e.code]) || null;
+}
+
+/** What the verifier waits for: a recorded pull request, and tester-2's qa.md on the merged branch. */
+function verifierWaits(run) {
+  const w = [];
+  if (!run.pr) w.push('a recorded pull request');
+  if (run.files?.['qa.md']?.where !== 'pr') w.push('tester-2\'s qa.md on the merged branch');
+  return w;
 }
 
 async function startLane(board, lane, opts) {
@@ -1273,34 +1356,45 @@ function drawLane(board, lane) {
   const canSwitch = Boolean(board.agents);
   // The test round writes the developer's usage file too, so only the developer's own lane shows it.
   const used = lane.role === 'developer:test' ? null : board.usage?.[lane.role];
-  const start = actionButton(s || past ? 'Start again' : 'Start', 'Starting…', 'primary', () => startLane(board, lane), { disabled: live, 'data-action': 'start' });
+  // The verifier starts once there is a pull request and tester-2's qa.md to check.
+  const waits = lane.role === 'verifier' ? verifierWaits(board.run) : [];
+  const start = actionButton(s || past ? 'Start again' : 'Start', 'Starting…', 'primary', () => startLane(board, lane), { disabled: live || waits.length > 0, 'data-action': 'start' });
   const startOn = (a, label) => actionButton(label || `Start again on ${agentName(a)}`, 'Starting…', 'primary', () => startLane(board, lane, { agent: a }), { 'data-action': `start-on-${a}` });
 
   // The picker: which agent this role runs on from now on (setRoleAgent). The test round follows the developer.
   let picker = null;
   if (canSwitch && lane.role !== 'developer:test') {
     const select = h('select.agent-pick', { 'aria-label': `Agent for ${info.name}`, disabled: live ? true : null },
-      all.map((a) => h('option', { value: a, selected: a === agents.current ? true : null }, `${agentName(a)}${a === agents.default ? ' (default)' : ''}`)));
-    select.addEventListener('change', async () => {
+      all.map((a) => h('option', { value: a, selected: a === agents.current ? true : null }, agentOption(board.agents, a, agents.default))));
+    const set = async (agent) => {
       try {
-        board.agents = await api.setRoleAgent(harnessRole(lane.role), select.value === agents.default ? null : select.value);
-        toast(`${info.name} runs on ${agentName(select.value)} from now on.`);
+        board.agents = await api.setRoleAgent(harnessRole(lane.role), agent === agents.default ? null : agent);
+        toast(`${info.name} runs on ${agentName(agent)} from now on.`);
       } catch (e) { toast(e.message, 'bad'); }
+      // A sign-in problem belonged to the agent it was about.
+      if (setupProblem(lane) && lane.refusal) lane.refusal = null;
       for (const l of Object.values(board.lanes)) drawLane(board, l);
-    });
-    picker = h('label.agent-picker', h('span.muted.small', 'Agent'), select);
+    };
+    select.addEventListener('change', () => set(select.value));
+    picker = h('span.agent-picker', h('label.muted.small', { for: `lane-agent-${lane.role}` }, 'Agent'), select,
+      board.agents?.about?.[agents.current]?.proven === false ? h('span.chip.warn', { title: 'Nobody has run this agent end to end here yet' }, 'Not run yet') : null,
+      agents.current !== agents.default && !live
+        ? h('button.link.small', { type: 'button', 'data-action': 'agent-default', onclick: () => set(agents.default) }, `Back to ${agentName(agents.default)}`) : null);
+    select.id = `lane-agent-${lane.role}`;
   }
   const stop = live ? actionButton('Stop', 'Stopping…', 'danger', async () => {
     try { await api.stopRole(board.slug, lane.role); } catch (e) { lane.refusal = e; drawLane(board, lane); }
   }, { disabled: s.status === 'stopping', 'data-action': 'stop' }) : null;
 
   const parts = [];
-  if (lane.refusal) {
+  const setup = live ? null : setupProblem(lane);
+  if (setup) parts.push(setupCard(board, lane, setup, s?.agent || agents.current));
+  if (lane.refusal && !setup) {
     const r = REFUSALS[lane.refusal.code] || { title: 'Couldn\'t start' };
     parts.push(h('div.msg.note', { 'data-refusal': lane.refusal.code }, h('h3', r.title), h('p', r.text || lane.refusal.message),
       r.tab ? h('button.btn.small', { type: 'button', onclick: () => go({ name: 'run', slug: board.slug, tab: r.tab }) }, r.button) : null));
   }
-  if (s?.error && s.status === 'failed') parts.push(msg('bad', 'The role stopped with an error', s.error.message));
+  if (s?.error && s.status === 'failed' && !setup) parts.push(msg('bad', 'The role stopped with an error', s.error.message));
   // The agent wasn't signed in (it answered 401): say so plainly.
   if (s?.authError && !live) {
     parts.push(msg('bad', `${agentName(ranOn)} isn't signed in in this sandbox`,
@@ -1331,6 +1425,7 @@ function drawLane(board, lane) {
   }
   const problems = s ? s.result?.problems : past?.problems;
   if (problems?.length) parts.push(msg('bad', 'Changes were not saved', `${problems.join(' ')} Nothing from this run was committed.`));
+  if (lane.role === 'verifier' && board.verify && !live) parts.push(verdictBox(board));
 
   const lines = s?.lines || [];
   if (lines.length) {
@@ -1345,8 +1440,9 @@ function drawLane(board, lane) {
       parts.push(log);
       requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
     }
-  } else if (!lane.refusal) {
-    parts.push(h('p.quiet.idle', past ? `Last run${past.agent ? ` on ${agentName(past.agent)}` : ''} ended ${when(past.finished)}. Its output was in an earlier session of the app.` : 'Nothing yet. Press Start when the step before it is done.'));
+  } else if (!lane.refusal && !setup) {
+    parts.push(h('p.quiet.idle', waits.length ? `Starts once there is ${waits.join(' and ')}.`
+      : past ? `Last run${past.agent ? ` on ${agentName(past.agent)}` : ''} ended ${when(past.finished)}. Its output was in an earlier session of the app.` : 'Nothing yet. Press Start when the step before it is done.'));
   }
 
   lane.el.replaceChildren(
@@ -1365,6 +1461,45 @@ function drawLane(board, lane) {
   );
 }
 
+/**
+ * A sign-in or install to do in a terminal before the role can run: the harness's words, its exact command with a way
+ * to run it in the story's terminal, and for an agent that isn't set up, the way back to the role's default agent.
+ */
+function setupCard(board, lane, err, agent) {
+  const p = SETUP_PROBLEMS[err.code];
+  const cmd = commandIn(err.message);
+  const agents = laneAgent(board, lane);
+  const back = err.code === 'NOT_SET_UP' && agents.current !== agents.default && board.agents
+    ? h('button.btn', { type: 'button', 'data-action': 'agent-default', onclick: async () => {
+      try { board.agents = await api.setRoleAgent(harnessRole(lane.role), null); toast(`${ROLE_INFO[lane.role].name} runs on ${agentName(agents.default)} again.`); } catch (e) { toast(e.message, 'bad'); }
+      lane.refusal = null; if (lane.session?.status === 'failed') lane.session.error = null;
+      drawLane(board, lane);
+    } }, `Back to ${agentName(agents.default)}`) : null;
+  return h('div.msg.warn.setup', { 'data-setup': err.code },
+    h('h3', p.title(agent)),
+    h('p', err.message),
+    cmd ? h('pre.cmd', cmd) : null,
+    h('div.btn-row',
+      cmd && state.info?.features?.pty ? h('button.btn.primary', { type: 'button', 'data-action': 'setup-run', onclick: () => runInTerminal(board.run, cmd) }, 'Run it in the terminal') : null,
+      cmd ? h('button.btn', { type: 'button', onclick: () => api.copyText(cmd).then(() => toast('Command copied.'), (e) => toast(e.message, 'bad')) }, 'Copy the command') : null,
+      back),
+    h('p.muted.small', err.code === 'SETUP_FAILED' ? 'Show everything below has the install\'s output. Press Start again to try once more.' : 'When it is done, press Start again.'));
+}
+
+/** The verifier's verdict from verify.md, set apart from the proof check: it's advice, and the gate doesn't count it. */
+function verdictBox(board) {
+  const v = board.verify;
+  const counts = v.findings.length
+    ? `${v.findings.length} finding${v.findings.length === 1 ? '' : 's'}: ${v.must} must, ${v.should} should`
+    : 'No findings';
+  const all = v.of != null && v.proved === v.of;
+  return h(`div.verdict${all ? '.all' : ''}`, { 'data-verdict': v.proved != null ? `${v.proved}/${v.of}` : 'none' },
+    h('div.kicker', 'Advice, not part of the proof check'),
+    h('p.verdict-line', v.verdict ? `${v.proved} of ${v.of} passing tests prove their criterion` : 'verify.md has no verdict line'),
+    h('p.small', `${counts}${v.notProven ? `, ${v.notProven} not proven` : ''}.`),
+    h('button.btn.small', { type: 'button', onclick: () => go({ name: 'run', slug: board.slug, tab: 'overview', file: 'verify.md' }) }, 'Read verify.md'));
+}
+
 function logItem(e) {
   const cls = e.kind === 'feed' ? (e.icon || 'tool') : e.kind;
   return h(`li.${cls}`, e.text);
@@ -1379,6 +1514,7 @@ api.onRole((p) => {
     const who = ROLE_INFO[p.role] || { name: p.role };
     if (was && was !== p.session.status) {
       if (p.session.status === 'finished') toast(`${who.name} finished.`);
+      else if (p.session.status === 'failed' && SETUP_PROBLEMS[p.session.error?.code]) toast(`${who.name}: ${SETUP_PROBLEMS[p.session.error.code].chip.toLowerCase()}. Its lane has the command to run.`, 'warn');
       else if (p.session.status === 'failed' || p.session.status === 'problems') toast(`${who.name} ran into a problem. Open its lane to see why.`, 'bad');
       else if (p.session.status === 'stopped') toast(`${who.name} stopped.`, 'note');
       else if (p.session.status === 'limited') toast(`${who.name} ran out of tokens. Open its lane to start it on the other agent.`, 'warn');
@@ -1449,6 +1585,19 @@ const SCREENSHOT_ACTIONS = {
     await waitFor(() => { const pre = document.querySelector('.viewer pre'); return pre && pre.textContent !== 'Loading…'; });
   },
   'sign-off-dark': async () => go({ name: 'run', slug: await findRun('Leave balance on the employee portal'), tab: 'criteria' }),
+  // The verifier's verdict on the furthest story, then its first start in a new sandbox: not signed in yet.
+  'board-verifier': async () => {
+    await go({ name: 'run', slug: await findRun('Laptop refresh approvals'), tab: 'board' });
+    (laneEl('verifier') || document.querySelector('.board')).scrollIntoView({ block: 'start' });
+  },
+  'verifier-sign-in': async () => {
+    await go({ name: 'run', slug: await findRun('Laptop refresh approvals'), tab: 'board' });
+    const lane = laneEl('verifier');
+    if (!lane) { document.querySelector('.board').scrollIntoView({ block: 'start' }); return; }
+    lane.querySelector('[data-action="start"]').click();
+    await waitFor(() => laneEl('verifier').querySelector('[data-setup]'), 20_000);
+    laneEl('verifier').querySelector('[data-setup]').scrollIntoView({ block: 'center' });
+  },
   'board-dark': async () => {
     await go({ name: 'run', slug: await findRun('Clearer label on the equipment form'), tab: 'board' });
     laneEl('tester-2').querySelector('[data-action="start"]').click();

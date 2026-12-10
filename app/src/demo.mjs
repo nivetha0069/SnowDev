@@ -144,14 +144,46 @@ function script(role, slug, title) {
         [join('acceptance', '.kiwi', 'runs', slug, 'tests.md')]: `# Tests: ${title}\n\n| Criterion | Test |\n| --- | --- |\n| AC1 | ac1.now.ts |\n| AC2 | ac2.now.ts |\n| AC3 | ac3.now.ts |\n`,
       },
     };
+    case 'verifier': return {
+      lines: [
+        { event: 'init', conversation_id: 'demo' },
+        { event: 'result', result: { status: 'SUCCESS', response: 'Wrote verify.md.', duration_seconds: 214, num_turns: 9, usage: { input_tokens: 38_400, output_tokens: 5_120, thinking_tokens: 2_870, cache_read_tokens: 21_000, total_tokens: 43_520 } } },
+      ],
+      files: { [join('pr', '.kiwi', 'runs', slug, 'verify.md')]: VERIFY(title) },
+    };
     default: return { lines: codex(['Nothing to do in the demo.']), files: {} };
   }
 }
+
+/** The verifier's report: AC2's test passes without ever approving anything. */
+export const VERIFY = (title) => `# Verification: ${title}
+
+Verdict: 2 of 3 passing tests prove their criterion
+
+| Criterion | Test | Result | Why, in one line |
+| --- | --- | --- | --- |
+| AC1 | src/fluent/acceptance/ac1.now.ts | proves | submits as two users and checks each sees only their own request |
+| AC2 | src/fluent/acceptance/ac2.now.ts | doesn't prove | sets the approval state directly instead of approving as the second approver |
+| AC3 | src/fluent/acceptance/ac3.now.ts | proves | opens the list as the requester and checks the state column |
+
+## Findings
+### V1 (must) AC2's test never approves the request
+- Where: src/fluent/acceptance/ac2.now.ts, step 4
+- Proof: the step sets approval = approved on the record; no approver acts on it.
+- Expected: the second approver opens the approval and approves it, and the request moves on.
+- Fix: impersonate the second approver and approve through the approval record.
+
+## Not proven
+- AC3 may pass on an empty list; the test data always has one request.
+`;
 
 /** The fake sbx: servers, sandboxes and agent runs, kept in memory. */
 function fakeSbx({ settings, delay }) {
   const servers = new Map();
   const sandboxes = new Set();
+  // Gemini (agy) sandboxes: the first check finds it not signed in, as a new sandbox would be; after that it is, as if
+  // the person had signed in from a terminal. Muse is never installed, so it always needs setting up by hand.
+  const agyAsked = new Set();
   const withNode = new Set();
   const running = new Map();
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -169,10 +201,16 @@ function fakeSbx({ settings, delay }) {
 
   /** Finds the run a sandbox belongs to, from its name. */
   function runOf(name) {
-    const role = ['tester-1', 'tester-2', 'crawler', 'requirements', 'developer', 'reviewer'].find((r) => name.endsWith(`-${r}`));
     const { worktrees } = settings();
-    const slug = existsSync(worktrees) ? readdirSync(worktrees).find((d) => sandboxName(d, role) === name) : null;
-    return { role, slug };
+    const roles = ['tester-1', 'tester-2', 'crawler', 'requirements', 'developer', 'reviewer', 'verifier'];
+    for (const d of existsSync(worktrees) ? readdirSync(worktrees) : []) {
+      for (const role of roles) {
+        for (const agent of [undefined, 'claude', 'codex', 'agy', 'muse']) {
+          if (sandboxName(d, role, agent) === name) return { role, slug: d };
+        }
+      }
+    }
+    return { role: null, slug: null };
   }
 
   async function agent(name, opts) {
@@ -226,11 +264,18 @@ function fakeSbx({ settings, delay }) {
     }
     if (a === 'stop') { running.get(b)?.(); return ok(); }
     if (a === 'exec') {
-      if (args.includes('claude') || args.includes('codex')) {
+      // An agent run: sbx exec -w <folder> [-e ...] <sandbox> <agent command>.
+      if (b === '-w') {
         const name = args.find((x, i) => i > 0 && sandboxes.has(x));
         return agent(name, opts);
       }
       const name = b === '-u' ? args[3] : b;
+      const tool = args[2] || '';
+      if (args[2] === 'test' && args[3] === '-x') return /\/agy$/.test(args[4] || '') ? ok() : fail('');
+      if (/\/agy$/.test(tool) && args[3] === 'models') {
+        if (!agyAsked.has(name)) { agyAsked.add(name); return fail('Not signed in. Run agy to sign in.'); }
+        return ok('gemini-4-neon-high\ngemini-4-neon-low\n');
+      }
       if (args.some((x) => /command -v node/.test(x))) return withNode.has(name) ? ok('/usr/bin/node\n/usr/bin/now-sdk') : fail('');
       if (args.some((x) => /apt-get/.test(x))) {
         for (const l of ['Reading package lists... (demo)', 'Setting up nodejs ... (demo)', 'added 212 packages: @servicenow/sdk (demo)']) {
@@ -331,10 +376,24 @@ async function seedRuns(h) {
   await h.signOff(a.slug, { name: 'Alex Morgan' });
   write(a.slug, 'dev', 'build.md', '# Build: Laptop refresh approvals\n\n- Flow: laptop refresh approval.\n');
   write(a.slug, 'acceptance', 'tests.md', '# Tests: Laptop refresh approvals\n\n| Criterion | Test |\n| --- | --- |\n| AC1 | ac1.now.ts |\n');
-  write(a.slug, 'dev', 'qa.md', '# QA: Laptop refresh approvals\n\n## ATF\n- AC1 passed\n- AC2 passed\n- AC3 passed\n');
+  const qa = '# QA: Laptop refresh approvals\n\n## ATF\n- AC1 passed\n- AC2 passed\n- AC3 passed\n';
+  const merges = typeof h.mergeRun === 'function' && typeof h.recordPr === 'function';
+  if (!merges) write(a.slug, 'dev', 'qa.md', qa);
   await commitRunFolder(h.ctx, a.slug, 'dev', 'Demo: build and QA');
   await commitRunFolder(h.ctx, a.slug, 'acceptance', 'Demo: tests');
   finished(a.slug, ['crawler', 'requirements', 'developer', 'tester-1']);
+  if (merges) {
+    // A harness with the merge step: merged, proved by tester-2, a pull request recorded, and the verifier's report.
+    await h.mergeRun(a.slug, { onLog: () => {} });
+    write(a.slug, 'pr', 'qa.md', qa);
+    await commitRunFolder(h.ctx, a.slug, 'pr', 'Demo: QA');
+    await h.recordPr(a.slug, { url: 'https://github.com/example/equipment-app/pull/7' });
+    write(a.slug, 'pr', 'verify.md', VERIFY('Laptop refresh approvals'));
+    write(a.slug, 'pr', 'usage-verifier.json', `${JSON.stringify({ agent: 'agy', model: 'gemini-4-neon-high', usage: { input_tokens: 38_400, output_tokens: 5_120, thinking_tokens: 2_870, cache_read_tokens: 21_000, total_tokens: 43_520 }, cost_usd: null, duration_ms: 214_000, num_turns: 9 }, null, 2)}\n`);
+    await commitRunFolder(h.ctx, a.slug, 'pr', 'Demo: verification');
+    finished(a.slug, ['tester-2']);
+    updateMeta(h.ctx, a.slug, (m) => { m.roles.verifier = { code: 0, agent: 'agy', finished: new Date().toISOString(), problems: [] }; });
+  }
 
   // Waiting for sign-off, with open questions.
   const b = await h.createRun({ story: STORIES.leave, title: 'Leave balance on the employee portal' });

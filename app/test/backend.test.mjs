@@ -79,7 +79,8 @@ test('demo mode: setup check, fix, a new story, the brief, the roles, sign-off a
     assert.equal(s.status, 'finished', `${role}: ${JSON.stringify(s.error || s.result)}`);
   }
   assert.equal((await b.call('readRun', [run.slug])).value.stage, 'building');
-  assert.equal((await b.startRole(run.slug, 'reviewer')).code, 'NOT_BUILT_YET');
+  // The reviewer reads the pull request: refused before there is one (NO_PR), or by a harness without the merge step.
+  assert.ok(['NO_PR', 'NOT_BUILT_YET'].includes((await b.startRole(run.slug, 'reviewer')).code));
 
   // Stop: start the developer again and stop it while it runs.
   assert.equal((await b.startRole(run.slug, 'developer')).ok, true);

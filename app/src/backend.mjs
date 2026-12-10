@@ -7,7 +7,7 @@ import { describeLine } from './feed.mjs';
 import { createDemo } from './demo.mjs';
 
 /** The board's lanes. 'developer:test' is the developer's test round: startRole(slug, 'developer', { round: 'test' }). */
-export const ROLES = ['crawler', 'requirements', 'developer', 'developer:test', 'tester-1', 'tester-2', 'reviewer'];
+export const ROLES = ['crawler', 'requirements', 'developer', 'developer:test', 'tester-1', 'tester-2', 'reviewer', 'verifier'];
 const LANES = { 'developer:test': { role: 'developer', round: 'test' } };
 
 /** The harness functions the screens may call, by name. startRole goes through startRole below. */
@@ -58,7 +58,13 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
     installs: typeof harness.recordInstall === 'function',
     agents: typeof harness.roleAgents === 'function',
     scope: /\bscope\b/.test(String(harnessCreateRun).slice(0, String(harnessCreateRun).indexOf(')') + 1)),
+    // The verifier (a third model checking that each passing test proves its criterion): harnesses whose roleAgents
+    // lists it. An older one would refuse it as an unknown role.
+    verifier: false,
   };
+  if (features.agents) {
+    try { features.verifier = Boolean((await harness.roleAgents())?.roles?.verifier); } catch { /* no settings yet: leave it off */ }
+  }
 
   const snapshot = (s) => ({ slug: s.slug, role: s.role, agent: s.agent, status: s.status, started: s.started, ended: s.ended, result: s.result, error: s.error, authError: s.authError, lines: s.lines });
   const publish = (s) => send('role', { slug: s.slug, role: s.role, type: 'state', session: { ...snapshot(s), lines: undefined } });
@@ -74,6 +80,7 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
     if (!ROLES.includes(role)) return { ok: false, code: 'BAD_ROLE', message: `There is no role called ${role}.` };
     const lane = LANES[role] || { role, round: null };
     if (lane.round && !features.installs) return notInHarness("developer's test round");
+    if (role === 'verifier' && !features.verifier) return notInHarness('verifier');
     const agent = opts?.agent ? String(opts.agent) : null;
     // An older startRole ignores { agent } and would quietly run the default instead.
     if (agent && !features.agents) return notInHarness('agent switch');

@@ -742,3 +742,21 @@ h1 .accent { color: var(--mandarin-deep); }
   box-shadow: 0 4px 0 #000; overflow: hidden; resize: vertical; min-height: 160px; }
 .term-inner { height: 100%; }
 .term-host .xterm-viewport { background: transparent !important; }
+
+/* the verifier: its verdict is advice, so it sits in a dashed box apart from the proof check's colours */
+.verdict, .card.advice { border: 2px dashed var(--line-2); border-radius: var(--r); }
+.verdict { margin: 12px 0; padding: 14px 16px; }
+.verdict .kicker, .card.advice .kicker { background: var(--surface-2); color: var(--ink-2); }
+.verdict-line { margin: 0 0 4px; font: 800 17px/1.3 var(--mono); letter-spacing: -0.01em; }
+.verdict.all .verdict-line { color: var(--accent-text); }
+.verdict p.small { margin: 0 0 10px; color: var(--ink-2); }
+.card.advice h2 { margin: 2px 0 6px; }
+.msg.setup .cmd { margin: 10px 0; }
+.msg.setup .btn-row { margin-top: 4px; }
+.msg.setup p.muted { margin: 10px 0 0; }
+/* agents with no mark of their own (Gemini through the Antigravity CLI, Muse) get a plain dot */
+.agent[data-agent="agy"] .agent-logo, .agent[data-agent="muse"] .agent-logo { -webkit-mask: none; mask: none; border-radius: 50%; width: 12px; height: 12px; margin: 2px; }
+.agent[data-agent="agy"] .agent-logo { background: var(--pop); box-shadow: inset 0 0 0 2px var(--p-950); }
+.agent[data-agent="muse"] .agent-logo { background: var(--mandarin); }
+.agent-line .link { margin-left: 4px; }
+.agent-line { grid-template-columns: 220px minmax(220px, 320px) auto auto auto; justify-content: start; }

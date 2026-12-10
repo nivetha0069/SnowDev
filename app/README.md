@@ -57,7 +57,7 @@ The setup file isn't signed, so Windows SmartScreen may warn the first time; cho
 | Story: Overview | What comes next, the run's files with a viewer, its branches, and the roles that have run. |
 | Story: Crawl brief | Read and edit the brief, then confirm "Checked, nothing private". If a private detail is left in it, the harness refuses and says which. |
 | Story: Criteria and sign-off | Read each criterion as Given / When / Then, answer the open questions, edit acceptance.md, and sign off. |
-| Story: Roles | The roles (web research, requirements, developer, the developer's test round, two testers, reviewer). Start and stop each one, follow its output as a readable feed or in full, and see why a role can't start yet. A role that finished but whose changes weren't saved says why. |
+| Story: Roles | The roles (web research, requirements, developer, the developer's test round, two testers, reviewer, verifier). Start and stop each one, follow its output as a readable feed or in full, and see why a role can't start yet. A role that finished but whose changes weren't saved says why. |
 
 ### Runs from a scope document
 
@@ -69,26 +69,47 @@ documents need a harness whose `createRun` takes `scope`; with an older one New 
 
 ### Which agent runs each role
 
-Each lane on the Roles tab says which agent it runs on (Claude Code or Codex) and has a picker beside its Start
-button; Settings has the same pickers for every role under **Agents**, with each role's default marked. A choice is
-saved with `setRoleAgent`; setting a role back to its default clears it. Once a role has run, its lane says which
-agent ran it.
+Each lane on the Roles tab says which agent it runs on (Claude Code, Codex, Gemini 4 Neon or Muse Wonder) and has a
+picker beside its Start button; Settings has the same pickers for every role under **Agents**. The pickers use the
+harness's own labels (`roleAgents().about`), mark each role's default, and mark an agent nobody has run end to end
+here (`proven: false`, Muse today) as **not run yet**. A choice is saved with `setRoleAgent`; **Back to <default>**
+beside a switched role puts it back (`setRoleAgent(role, null)`). Once a role has run, its lane says which agent ran
+it.
 
 - **Out of tokens.** When a role ends with `limited`, the lane says the agent ran out of tokens and offers
   **Start again on** the other agent, for that run only.
 - **Not signed in.** When the agent itself answers 401 (not a ServiceNow call inside the run), the lane says, for
   example, "Codex isn't signed in in this sandbox", with the same button.
-- **Not independent.** A tester or the reviewer set to the developer's agent is marking its own side's work, so its
+- **Sign-in and set-up.** When the harness stops a role with `NOT_SIGNED_IN` (Codex or the Antigravity CLI not signed
+  in in that sandbox), `NOT_SET_UP` (the Muse Code CLI not installed: it is installed by hand) or `SETUP_FAILED` (the
+  Antigravity CLI's install failed), the lane says **Needs sign-in**, **Not set up** or **Setup failed** and shows the
+  harness's words with the exact `sbx exec -it <sandbox> ...` command, a **Run it in the terminal** button that types
+  it into the story's terminal, and a copy button. For Muse it also offers **Back to** the default agent. Then press
+  **Start again**.
+- **Not independent.** A tester, the reviewer or the verifier set to the developer's agent is marking its own side's work, so its
   lane says its findings are no longer independent of the build. The harness logs a `! ` line for this too.
 
 Once a role has run, its lane also shows what the run used, from the `usage-<role>.json` the harness leaves in the
-run folder: minutes, turns, tokens in and out, and the list price, or "no price" when the agent gives none (Codex
-logs no price, so its `cost_usd` is null). The developer's test round writes the developer's file, so only the
+run folder: minutes, turns, tokens in and out, and the list price, or "no price" when the agent gives none (Codex,
+Gemini and Muse log no price, so their `cost_usd` is null). Gemini's thinking tokens and cache reads are counted
+apart, so the line names them. The developer's test round writes the developer's file, so only the
 developer's lane shows it. Harnesses that write no usage files show no usage line.
 
 When the crawler finishes without citing a single page (its result's `sourced` is 0), its lane says **Finished,
 nothing sourced** in mandarin, with what that means for requirements and a button to the setup check, which notes a
 missing `firecrawl` sbx server.
+
+### The verifier
+
+The verifier is the last lane: on a third model (Gemini 4 Neon through the Antigravity CLI by default, or Muse
+Wonder), it reads the signed-off criteria, tester-2's `qa.md` and the acceptance tests, and checks that each passing
+test really proves its criterion. It starts once a pull request is recorded and `qa.md` is on the merged branch;
+until then the lane says what it waits for. It writes `verify.md` on the merged branch.
+
+It is advice: the proof check (`gate.txt`) doesn't count it, and the story's step doesn't change. So its verdict is
+shown apart, in a dashed box: the lane and the Overview show the line "2 of 3 passing tests prove their criterion",
+the number of findings (must and should) and what it couldn't prove, with a button to read `verify.md`. The lane is
+there only when the harness has the role (its `roleAgents` lists `verifier`).
 
 This needs a harness with `roleAgents`; with an older one the pickers are hidden and the app refuses an agent
 override, because an older harness would quietly run the default.
@@ -173,13 +194,15 @@ Demo mode uses the real harness with these parts faked (`src/demo.mjs`):
 - **Docker Sandboxes (`sbx`).** A fake answers `sbx` commands. Its registered ServiceNow servers start out with one
   broken and one missing, so the setup check has something to fix. Creating, running and stopping a sandbox only
   pretends.
-- **Agents.** Each role "runs" a script that streams output like Claude Code or Codex and writes the files the real
-  role would write: requirements.md, acceptance.md with three criteria and two open questions, a build and tests. Stop
-  works.
+- **Agents.** Each role "runs" a script that streams output like Claude Code, Codex or the Antigravity CLI and writes
+  the files the real role would write: requirements.md, acceptance.md with three criteria and two open questions, a
+  build, tests and verify.md. Stop works. A Gemini sandbox is not signed in the first time it is checked and is from
+  then on, as if you had signed in from a terminal; Muse is never installed, so it always needs setting up.
 - **Other tools.** `where`, `powershell` and `winget` are faked: Claude Code is found and Codex isn't.
 - **Seeded stories.** There are four stories at different steps: one needs its crawl brief checked, one waits for a
-  sign-off, one has web research off, and one is in testing. The second tester and the reviewer run after the
-  harness merges the branches, which is not built yet, so they always say "Not available yet".
+  sign-off, one has web research off, and one is in testing. With a harness that has the merge step, the one in
+  testing is merged, proved by tester-2, has a recorded pull request and the verifier's report (2 of 3), so the
+  verifier can run again.
 
 The temporary folder has spaces in its name on purpose, to prove paths with spaces work. It is deleted when the app
 quits.
@@ -190,7 +213,7 @@ quits.
 npm run app:screenshots
 ```
 
-This starts in demo mode, walks through each screen, saves 18 PNGs (13 light, then 5 dark) to `app/screenshots/`, and
+This starts in demo mode, walks through each screen, saves 20 PNGs (13 light, 5 dark, then the verifier's verdict and its sign-in, in dark) to `app/screenshots/`, and
 quits. It exits with an error if a screen fails or the page logs an error. If a screen fails, it also saves `failed-<name>.png`, which is
 git-ignored. To save the PNGs somewhere else, run `npm run app -- --screenshot <folder>`. A relative folder is
 resolved against the folder you ran the command from.
@@ -237,5 +260,7 @@ node --test app/test/
 ```
 
 The tests drive the backend in demo mode: setup fixes, a new story through web research, requirements, refusals,
-sign-off, the developer and the tester, and stopping a role. They also cover the output feed. The root `npm test`
+sign-off, the developer and the tester, and stopping a role. They also cover the output feed, and the verifier: its
+verdict from verify.md, the command in a sign-in message, and the role in demo mode from "not signed in" to a
+verdict, with Muse refused until it is set up. The root `npm test`
 runs them with the rest of the repository's tests.
