@@ -482,7 +482,7 @@ details.edit[open] > summary { margin-bottom: 14px; }
 
 /* ==== wrapped =======================================================================================================
    Colour and sand grain, like a year-in-review poster: no glow, no blur, no shimmer, no glass. Behind everything,
-   ink in water in Barbie pink, acid lime and flame orange (renderer/flow.js); a coarse grain over everything gives the
+   desert dunes in Barbie pink, acid lime and flame orange (renderer/flow.js); a coarse grain over everything gives the
    colour its texture. Cards are solid, and story rows lean towards the cursor and stand on a hard ledge.
    renderer/pointer.js feeds the cursor in (--tx, --ty on the story row under it). */
 
@@ -496,14 +496,15 @@ details.edit[open] > summary { margin-bottom: 14px; }
   :root { --grain-opacity: 0.32; --ledge: var(--p-500); }
 }
 
-/* the moving background behind every screen (flow.js draws it): ink in water across the whole window, in Barbie
-   pink, acid lime and flame orange. The grain over the page gives it its speckle. Without WebGL2 the page stays plain. */
+/* the moving background behind every screen (flow.js draws it): translucent, grainy sand dunes across the whole
+   window, in Barbie pink, acid lime and flame orange. --flow-amount is how much colour shows over the ground. Without
+   WebGL2 the page stays plain. */
 :root {
   --flow-ground: #fff7f3; --flow-line-a: #ff4fae; --flow-line-b: #9cc400; --flow-plume: #ff6a2a; --flow-glow: #ffd9b8;
-  --flow-amount: 0.42;
+  --flow-amount: 0.34;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --flow-ground: #0a0610; --flow-line-a: #ff3fa4; --flow-line-b: #c6f432; --flow-plume: #ff5a1f; --flow-glow: #fff0e0; --flow-amount: 0.78; }
+  :root { --flow-ground: #0a0610; --flow-line-a: #ff3fa4; --flow-line-b: #c6f432; --flow-plume: #ff5a1f; --flow-glow: #fff0e0; --flow-amount: 0.55; }
 }
 .flow { position: fixed; inset: 0; z-index: 0; width: 100vw; height: 100vh; pointer-events: none; display: block; }
 /* text that stands straight on the ink keeps a soft halo in the page colour, so it reads whatever swirls behind it */

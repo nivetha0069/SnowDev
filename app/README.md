@@ -171,18 +171,19 @@ Both themes use deep purple, black and white, with acid lime for what needs you 
 headings and numbers, flat colour with a coarse sand grain over it, solid cards and flat violet hero cards, like a
 year-in-review poster. Nothing glows or blurs.
 
-Behind every screen, across the whole window, is ink in water in Barbie pink, acid lime and flame orange
-(`renderer/flow.js`): a small fluid simulation on the graphics card. A plume of orange keeps pouring in at the top and
-winds down through the middle, a slow current keeps it all turning, and now and then a fresh drop of ink lands. The
-cursor pushes the water and pours ink into it, denser the faster it moves, and a click drops a bright burst. The ink
-is kept deep in the dark theme and pale in the light one, and text standing straight on it has a soft halo in the page
-colour, so every screen stays readable. It draws 60 times a second while the cursor is busy (about 11% of a core), 30
-at rest (about 6%), 15 while another window has the focus, and nothing while the window is minimised. Without WebGL2
-the background stays plain.
+Behind every screen, across the whole window, is a desert of sand dunes in Barbie pink, acid lime and flame orange
+(`renderer/flow.js`): one small shader on the graphics card. Ridge behind ridge fills the window from top to bottom,
+each with a long sunlit windward slope and a short shaded slip face. The wind blows left to right: the dunes creep
+downwind, ripples drift over the sand and sand streams off the crests. The dunes are translucent, so each shows the
+ones behind it, and a sand grain lies over everything. The cursor is a gust: the dunes under it swell up like liquid
+and the sand blows harder, the more so the faster it moves, and a click is a strong gust. The colour is kept deep in
+the dark theme and pale in the light one, and text standing straight on it has a soft halo in the page colour, so
+every screen stays readable. It draws 60 times a second while the cursor is busy, 30 at rest, 15 while another window
+has the focus, and nothing while the window is minimised. Without WebGL2 the background stays plain.
 
 Story rows lean towards the cursor on a hard ledge (`renderer/pointer.js`). A running role has a mandarin strip
 marching along the top of its lane, and a lane that changes state gives a small bounce. With reduced motion turned on
-in Windows the ink settles into one still picture and nothing animates.
+in Windows the dunes stand still in one picture and nothing animates.
 
 The dark theme is the default; the
 light one is white with deep purple. Choose one under Settings, Appearance, or choose "Same as Windows" to follow
