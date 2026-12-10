@@ -953,7 +953,7 @@ async function startTerminal(slug, dir) {
     if (k === 'v') return false; // the browser's paste event reaches xterm
     return true;
   });
-  const s = { slug, id: null, term, fit, host, inner, dir, alive: false, ended: false, panel: null, opened: false };
+  const s = { slug, id: null, term, fit, host, inner, dir, alive: false, ended: false, panel: null, opened: false, first: null };
   state.terms.set(slug, s);
   return s;
 }
@@ -977,6 +977,7 @@ function attachTerminal(s, slot) {
         // Ended (or replaced) while it was starting: don't leave its shell running.
         if (state.terms.get(s.slug) !== s) { api.termClose(r.id).catch(() => {}); return; }
         s.id = r.id; s.alive = true;
+        if (s.first) { api.termWrite(s.id, `${s.first}\r`); s.first = null; }
         s.term.onData((d) => { if (s.alive) api.termWrite(s.id, d); });
         s.term.onResize(({ cols, rows }) => { if (s.alive) api.termResize(s.id, cols, rows); });
         new ResizeObserver(() => { if (s.host.isConnected && s.host.offsetWidth) { try { s.fit.fit(); } catch { /* hidden */ } } }).observe(s.host);
@@ -1012,9 +1013,10 @@ function termPanel(run) {
     const s = state.terms.get(run.slug);
     if (!pty || !s) {
       head.replaceChildren(
-        h('div', h('h2', 'Terminal'), h('p.muted.small', 'A shell of your own in the run folder, for sbx mcp auth, codex login --device-auth or now-sdk install.')),
+        h('div', h('h2', 'Terminal'), h('p.muted.small', 'A shell of your own in the run folder, for sbx mcp auth, codex login --device-auth or now-sdk install. Sandbox dashboard opens sbx tui, the Docker Sandboxes dashboard with every role\'s sandbox (Ctrl+C, then Yes, leaves it).')),
         h('div.btn-row',
           pty ? h('button.btn.primary', { type: 'button', 'data-action': 'term-start', onclick: () => terminalAt(run, run.dir) }, 'Open a terminal here') : null,
+          dashButton(run),
           h('button.btn', { type: 'button', 'data-action': 'open-terminal', onclick: own }, pty ? 'In a new window' : 'Open a terminal in the run folder')));
       slot.replaceChildren();
       return;
@@ -1023,6 +1025,7 @@ function termPanel(run) {
       h('div', h('h2', 'Terminal'), h('p.muted.small.mono', s.ended ? `${s.dir}, ended` : s.dir)),
       h('div.btn-row',
         s.ended ? h('button.btn', { type: 'button', onclick: async () => { const dir = s.dir; await endTerminal(run.slug); await terminalAt(run, dir); } }, 'Start again') : null,
+        dashButton(run),
         h('button.btn', { type: 'button', onclick: own }, 'In a new window'),
         h('button.btn', { type: 'button', 'data-action': 'term-end', onclick: async () => { await endTerminal(run.slug); redraw(); } }, s.ended ? 'Close' : 'End the session')));
     if (!slot.contains(s.host)) attachTerminal(s, slot);
@@ -1032,6 +1035,30 @@ function termPanel(run) {
   if (s) s.panel = { redraw };
   redraw();
   return panel;
+}
+
+/** The Docker Sandboxes dashboard (sbx tui), where each role's sandbox shows: in the story's terminal, or a window. */
+function dashButton(run) {
+  return h('button.btn.dash', { type: 'button', 'data-action': 'sandbox-dashboard', title: 'Runs sbx tui: the Docker Sandboxes dashboard', onclick: () => sandboxDashboard(run) }, 'Sandbox dashboard');
+}
+
+async function sandboxDashboard(run) {
+  if (!state.info?.features?.pty) return api.openTerminal(run.dir, true).catch((e) => toast(e.message, 'bad'));
+  const s = state.terms.get(run.slug);
+  if (s && s.alive) {
+    // A full-screen program is showing (the dashboard itself, most likely): just put the focus back on it. Otherwise
+    // Ctrl+C first clears whatever is half typed at the prompt. The dashboard opens over the shell; Ctrl+C, then Yes, leaves it.
+    if (s.term.buffer.active.type !== 'alternate') {
+      api.termWrite(s.id, '\x03');
+      setTimeout(() => api.termWrite(s.id, 'sbx tui\r'), 120);
+    }
+    document.querySelector('section.card.term')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    s.term.focus();
+    return;
+  }
+  await terminalAt(run, run.dir);
+  const t = state.terms.get(run.slug);
+  if (t && !t.alive) t.first = 'sbx tui';
 }
 
 /** Open the story's terminal in dir: start one there, or move the one that is running there. */

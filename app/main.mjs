@@ -139,19 +139,21 @@ function launch(cmd, argv, opts) {
  * real console, so interactive commands work (sbx exec -it, codex login --device-auth, now-sdk install), and it runs
  * with the person's own rights, apart from the app.
  */
-function openTerminal(dir) {
+function openTerminal(dir, { dashboard = false } = {}) {
   const opts = { cwd: dir, detached: true, stdio: 'ignore' };
+  // dashboard: the window opens on the Docker Sandboxes dashboard (sbx tui), and leaves its shell open after it.
+  const ps = ['powershell.exe', '-NoExit', '-NoLogo', ...(dashboard ? ['-Command', 'sbx tui'] : [])];
   if (process.platform === 'win32') {
     // wt.exe is an app execution alias, which existsSync can't see: look for it in its folder's listing instead.
     const apps = join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WindowsApps');
     let hasWt = false;
     try { hasWt = readdirSync(apps).some((n) => n.toLowerCase() === 'wt.exe'); } catch { /* no WindowsApps folder */ }
     if (hasWt) {
-      launch(join(apps, 'wt.exe'), ['-w', 'new', '-d', dir], opts);
+      launch(join(apps, 'wt.exe'), ['-w', 'new', '-d', dir, ...(dashboard ? ps : [])], opts);
     } else {
       // start gives PowerShell a console window of its own; spawned directly it would find no input and exit.
       // dir is a folder that exists, and a Windows path holds no quote marks, so quoting it is enough.
-      launch(process.env.ComSpec || 'cmd.exe', ['/d', '/c', `start "Stott" /D "${dir}" powershell.exe -NoExit -NoLogo`],
+      launch(process.env.ComSpec || 'cmd.exe', ['/d', '/c', `start "Stott" /D "${dir}" ${ps.join(' ')}`],
         { ...opts, windowsVerbatimArguments: true });
     }
   } else if (process.platform === 'darwin') {
@@ -202,10 +204,10 @@ ipcMain.handle('term-close', ownWindow(wrap(async (_b, id) => {
 })));
 const closeTerminals = () => { for (const p of terms.values()) { try { p.kill(); } catch { /* already gone */ } } terms.clear(); };
 
-ipcMain.handle('open-terminal', wrap(async (_b, path) => {
+ipcMain.handle('open-terminal', wrap(async (_b, path, dashboard) => {
   if (typeof path !== 'string' || !existsSync(path) || !statSync(path).isDirectory()) return { ok: false, code: 'NO_FOLDER', message: "That folder doesn't exist." };
   if (args.screenshot) return ok(true);
-  try { openTerminal(path); } catch (e) { return { ok: false, code: 'OPEN_FAILED', message: `The terminal didn't open: ${e.message}` }; }
+  try { openTerminal(path, { dashboard: dashboard === true }); } catch (e) { return { ok: false, code: 'OPEN_FAILED', message: `The terminal didn't open: ${e.message}` }; }
   return ok(true);
 }));
 

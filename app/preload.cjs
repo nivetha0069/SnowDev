@@ -40,7 +40,7 @@ contextBridge.exposeInMainWorld('snowdev', {
   pickFolder: (opts) => unwrap(ipcRenderer.invoke('pick-folder', opts || {})),
   openStoryFile: () => unwrap(ipcRenderer.invoke('open-story-file')),
   showFolder: (path) => unwrap(ipcRenderer.invoke('show-folder', path)),
-  openTerminal: (path) => unwrap(ipcRenderer.invoke('open-terminal', path)),
+  openTerminal: (path, dashboard = false) => unwrap(ipcRenderer.invoke('open-terminal', path, dashboard === true)),
   termOpen: (dir, cols, rows) => unwrap(ipcRenderer.invoke('term-open', dir, cols, rows)),
   termWrite: (id, data) => ipcRenderer.send('term-write', id, String(data)),
   termResize: (id, cols, rows) => ipcRenderer.send('term-resize', id, cols, rows),

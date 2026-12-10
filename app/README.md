@@ -107,6 +107,11 @@ On the install card, **Open a terminal there** opens the same terminal in the de
 running one there (`Set-Location`). **In a new window** opens Windows Terminal instead (or a PowerShell window where
 Windows Terminal isn't installed; Terminal on macOS), and a build without node-pty only has that.
 
+**Sandbox dashboard** opens the Docker Sandboxes dashboard (`sbx tui`), where each role's sandbox shows with its
+state. It runs in the story's terminal: it starts one in the run folder if none is open, types `sbx tui` at the
+prompt if one is, and only brings the dashboard back into view if it is already open. Ctrl+C, then **Yes**, leaves it
+for the shell. Without node-pty it opens in a window of its own.
+
 ### Installing the developer's build
 
 An account with MFA can't install from a sandbox, so when the developer changes the app without a now-sdk login,
