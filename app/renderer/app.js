@@ -1,4 +1,4 @@
-// SnowDev screens. Plain DOM, no build step. Everything the harness says (file contents, agent output, error
+// Stott screens. Plain DOM, no build step. Everything the harness says (file contents, agent output, error
 // messages) goes in with textContent, never as HTML: the crawler reads untrusted pages.
 'use strict';
 
@@ -162,7 +162,7 @@ const REFUSALS = {
   NO_BRANCH: { title: 'A branch is missing', tab: 'criteria', button: 'Open the criteria' },
   ALREADY_RUNNING: { title: 'Already running' },
   NOT_INSTALLED: { title: 'Install the build first', text: null },
-  NOT_IN_HARNESS: { title: 'Not in this version of SnowDev' },
+  NOT_IN_HARNESS: { title: 'Not in this version of Stott' },
 };
 
 // ---- state and navigation ------------------------------------------------------------------------------------------
@@ -226,7 +226,7 @@ async function refreshRunCount() {
 async function viewSetup(page) {
   page.append(
     title('Before you start', 'Setup', 'check'),
-    h('p.lead', 'Let\'s make sure this computer is ready to turn stories into ServiceNow apps. Each line is one thing SnowDev needs; a "note" is nice to have, not required.'),
+    h('p.lead', 'Let\'s make sure this computer is ready to turn stories into ServiceNow apps. Each line is one thing Stott needs; a "note" is nice to have, not required.'),
   );
   const summary = h('div.card.summary', h('p.muted', 'Checking this computer…'));
   const list = h('div.card.flush');
@@ -251,7 +251,7 @@ async function viewSetup(page) {
       ring,
       h('div.grow',
         h('h2', blocking.length ? `Almost there: ${blocking.length} ${blocking.length === 1 ? 'thing' : 'things'} to sort out` : 'Ready to go'),
-        h('p.muted.small', blocking.length ? 'Fix the red lines, then check again. Some have a button that does it for you.' : 'Everything SnowDev needs is in place. Time to start a story.')),
+        h('p.muted.small', blocking.length ? 'Fix the red lines, then check again. Some have a button that does it for you.' : 'Everything Stott needs is in place. Time to start a story.')),
       h('div.btn-row', blocking.length ? null : h('button.btn.primary', { type: 'button', onclick: () => go({ name: 'new' }) }, 'Start a story'),
         actionButton('Check again', 'Checking…', '', run)),
     );
@@ -288,7 +288,7 @@ function checkRow(c, recheck) {
 // ---- settings ----------------------------------------------------------------------------------------------------
 
 async function viewSettings(page) {
-  page.append(title('Your setup', 'Settings'), h('p.lead', 'Where SnowDev finds the app and keeps each story\'s work, and the name it records when you check or sign off something.'));
+  page.append(title('Your setup', 'Settings'), h('p.lead', 'Where Stott finds the app and keeps each story\'s work, and the name it records when you check or sign off something.'));
   let s;
   try { s = await api.loadSettings(); } catch (e) { page.append(msg('bad', 'The settings could not be read', e.message)); return; }
   state.settings = s;
@@ -322,11 +322,11 @@ async function viewSettings(page) {
   page.append(h('div.card',
     h('h2', 'You'),
     text('signer', 'Your name', 'Recorded when you check a crawl brief or sign off acceptance criteria, and when you record an install.', 'For example: Alex Morgan'),
-    'sdkAlias' in s ? text('sdkAlias', 'Your now-sdk login', 'The auth alias you install with: now-sdk install --auth <alias>. It goes into the install command SnowDev shows you.', 'For example: dev-admin') : null,
+    'sdkAlias' in s ? text('sdkAlias', 'Your now-sdk login', 'The auth alias you install with: now-sdk install --auth <alias>. It goes into the install command Stott shows you.', 'For example: dev-admin') : null,
     h('h2', 'Folders'),
     folder('appRepo', 'App repository', 'The Git repository of the ServiceNow app that the stories change.'),
-    folder('worktrees', 'Story work folder', 'Where SnowDev keeps each story\'s branches while it runs. Keep it outside the app repository, and free of commas.'),
-    folder('kiwiRoot', 'SnowDev folder', 'This copy of SnowDev. Change it only if you moved it.'),
+    folder('worktrees', 'Story work folder', 'Where Stott keeps each story\'s branches while it runs. Keep it outside the app repository, and free of commas.'),
+    folder('kiwiRoot', 'Engine folder', 'The SnowDev engine Stott runs on (its harness and roles). Change it only if you moved it.'),
     h('div.btn-row', save, h('span.muted.small', 'Saved to harness.json in your .kiwistack folder.')),
     status,
   ));
@@ -391,7 +391,7 @@ async function viewSettings(page) {
 // ---- 2. new story ------------------------------------------------------------------------------------------------
 
 async function viewNew(page) {
-  page.append(title('Step one', 'New', 'story'), h('p.lead', 'Paste the user story as you received it. SnowDev keeps it word for word, gives it its own branch in the app repository, and walks you through the rest.'));
+  page.append(title('Step one', 'New', 'story'), h('p.lead', 'Paste the user story as you received it. Stott keeps it word for word, gives it its own branch in the app repository, and walks you through the rest.'));
   const titleInput = h('input', { type: 'text', id: 'story-title', placeholder: 'Taken from the first line if you leave it empty' });
   const story = h('textarea', { id: 'story-text', rows: 9, placeholder: 'As a … I want … so that …\n\nAdd any links the story mentions: the crawler reads them.' });
   const crawl = h('input', { type: 'checkbox', checked: true, id: 'story-crawl' });
@@ -486,7 +486,7 @@ function stageChip(stage) {
 }
 
 async function viewStories(page) {
-  const lead = h('p.lead', 'Every story SnowDev has started, newest first.');
+  const lead = h('p.lead', 'Every story Stott has started, newest first.');
   page.append(h('div.head-row', h('div', title('Stories', ...greeting()), lead),
     h('button.btn.primary', { type: 'button', onclick: () => go({ name: 'new' }) }, 'New story')));
   let runs;
@@ -581,7 +581,7 @@ function nextStep(ctx) {
     case 'crawled': return ['Start the requirements role', 'The web research is done. The requirements role reads it with the instance and writes the acceptance criteria.', to('board', 'Open Roles')];
     case 'criteria': return ['Read the criteria and sign off', 'Answer the open questions, change what is wrong, then sign off. Nothing is built before that.', to('criteria', 'Open the criteria')];
     case 'signed-off': return ['Start the developer and the tester', 'They work at the same time on separate branches. The tester writes tests from the criteria without seeing the build.', to('board', 'Open Roles')];
-    case 'building': if (installState(run).needed) return ['Install the build, then run the test round', 'The developer built the story but can\'t install it from its sandbox. Install it from this computer, tell SnowDev, then start the developer\'s test round.', to('board', 'Open Roles')];
+    case 'building': if (installState(run).needed) return ['Install the build, then run the test round', 'The developer built the story but can\'t install it from its sandbox. Install it from this computer, tell Stott, then start the developer\'s test round.', to('board', 'Open Roles')];
       return ['Building and writing tests', 'When both have finished, the harness merges the branches and opens the pull request. That step is not in the app yet.', to('board', 'Open Roles')];
     case 'testing': return ['Testing', 'The tester is proving the build. The reviewer goes next.', to('board', 'Open Roles')];
     case 'reviewing': return ['Reviewing', 'The reviewer is checking the build. Then the proof check runs.', to('board', 'Open Roles')];
@@ -730,7 +730,7 @@ async function tabBrief(body, ctx) {
   body.append(status, h('div.grid-2',
     h('div.card',
       h('h2', 'The brief'),
-      h('p.muted.small', 'This file is all the crawler sees. SnowDev has already taken out the instance address, the app scope, email addresses and record IDs it could recognise.'),
+      h('p.muted.small', 'This file is all the crawler sees. Stott has already taken out the instance address, the app scope, email addresses and record IDs it could recognise.'),
       editor, dirty),
     h('div',
       h('div.card',
@@ -1080,7 +1080,7 @@ function drawInstall(board) {
   board.installSlot.replaceChildren(h('div.card.install',
     h('div.kicker', 'Your turn'),
     h('h2', 'Install the build on the instance'),
-    h('p', 'The developer changed the app but can\'t install it from its sandbox: an account with MFA has to install from this computer. Run this in a terminal, then tell SnowDev you have done it.'),
+    h('p', 'The developer changed the app but can\'t install it from its sandbox: an account with MFA has to install from this computer. Run this in a terminal, then tell Stott you have done it.'),
     h('pre.cmd', cmd),
     alias ? null : h('p.muted.small', 'Add your now-sdk login in Settings to have it in the command.'),
     h('div.btn-row', done,
@@ -1446,6 +1446,6 @@ const started = (async () => {
     if (!state.info.screenshot) await go({ name: state.runCount ? 'stories' : 'setup' });
     else navItems();
   } catch (e) {
-    $main.replaceChildren(h('div.page', msg('bad', 'SnowDev could not start', e.message)));
+    $main.replaceChildren(h('div.page', msg('bad', 'Stott could not start', e.message)));
   }
 })();

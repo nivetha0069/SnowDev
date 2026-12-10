@@ -1,4 +1,4 @@
-// Builds the Windows installer for the SnowDev app, with nothing to download: it uses the Electron runtime that
+// Builds the Windows installer for the Stott app, with nothing to download: it uses the Electron runtime that
 // `npm install` already put in node_modules, Windows' own tar.exe, and IExpress (iexpress.exe, part of Windows).
 //
 //   npm run app:package                         (from the repository root)
@@ -7,13 +7,13 @@
 //                                               beside it (<folder>/../roles)
 //
 // Output, in app/dist/ (git-ignored):
-//   SnowDev/                       the app, ready to run: SnowDev.exe, with the app in resources/app and the harness
+//   Stott/                       the app, ready to run: Stott.exe, with the app in resources/app and the harness
 //                                  in resources/harness (app/src/backend.mjs imports ../../harness/index.mjs), and the
 //                                  roles in resources/roles: the harness's default kiwiRoot is the folder above it, and
 //                                  each role's sandbox is set up from roles/<role> (AGENTS.md, settings.json)
-//   SnowDev-Setup-<version>.exe    the installer. It installs for the current user, without admin rights, into
-//                                  %LOCALAPPDATA%\Programs\SnowDev, adds Start menu and desktop shortcuts and an entry
-//                                  in Settings > Apps so it can be removed, then starts SnowDev.
+//   Stott-Setup-<version>.exe    the installer. It installs for the current user, without admin rights, into
+//                                  %LOCALAPPDATA%\Programs\Stott, adds Start menu and desktop shortcuts and an entry
+//                                  in Settings > Apps so it can be removed, then starts Stott.
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -40,10 +40,10 @@ if (!HARNESS || !existsSync(join(HARNESS, 'index.mjs')) || !existsSync(join(HARN
 
 // 1. The app folder: Electron's runtime, renamed, with the app and the harness as its resources.
 rmSync(DIST, { recursive: true, force: true });
-const OUT = join(DIST, 'SnowDev');
+const OUT = join(DIST, 'Stott');
 step('copying the Electron runtime');
 cpSync(electronDist, OUT, { recursive: true });
-renameSync(join(OUT, 'electron.exe'), join(OUT, 'SnowDev.exe'));
+renameSync(join(OUT, 'electron.exe'), join(OUT, 'Stott.exe'));
 rmSync(join(OUT, 'resources', 'default_app.asar'), { force: true });
 
 step('copying the app and the harness');
@@ -78,64 +78,71 @@ cpSync(join(ROOT, 'LICENSE'), join(OUT, 'LICENSE.snowdev.txt'));
 const WORK = join(DIST, 'installer');
 mkdirSync(WORK, { recursive: true });
 step('zipping the app');
-execFileSync(TAR, ['-a', '-c', '-f', join(WORK, 'SnowDev.zip'), '-C', DIST, 'SnowDev'], { stdio: 'inherit' });
+execFileSync(TAR, ['-a', '-c', '-f', join(WORK, 'Stott.zip'), '-C', DIST, 'Stott'], { stdio: 'inherit' });
 
-writeFileSync(join(WORK, 'install.ps1'), `# Installs SnowDev ${VERSION} for this user. Run by SnowDev-Setup-${VERSION}.exe.
+writeFileSync(join(WORK, 'install.ps1'), `# Installs Stott ${VERSION} for this user. Run by Stott-Setup-${VERSION}.exe.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework
-$dir = Join-Path $env:LOCALAPPDATA 'Programs\\SnowDev'
+$dir = Join-Path $env:LOCALAPPDATA 'Programs\\Stott'
 try {
-  if (Get-Process -Name SnowDev -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir*" }) {
-    [System.Windows.MessageBox]::Show('SnowDev is open. Quit it, then run the installer again.', 'SnowDev setup') | Out-Null
+  if (Get-Process -Name Stott -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir*" }) {
+    [System.Windows.MessageBox]::Show('Stott is open. Quit it, then run the installer again.', 'Stott setup') | Out-Null
     exit 1
   }
+  # this app was called SnowDev before: take the old copy away (its own uninstaller; stories and settings stay)
+  $old = Join-Path $env:LOCALAPPDATA 'Programs\\SnowDev'
+  if (Get-Process -Name SnowDev -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$old*" }) {
+    [System.Windows.MessageBox]::Show('SnowDev (the old name of Stott) is open. Quit it, then run the installer again.', 'Stott setup') | Out-Null
+    exit 1
+  }
+  if (Test-Path (Join-Path $old 'uninstall.ps1')) { & (Join-Path $old 'uninstall.ps1') }
   if (Test-Path $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
   New-Item -ItemType Directory -Force -Path (Split-Path $dir) | Out-Null
-  & (Join-Path $env:SystemRoot 'System32\\tar.exe') -x -f (Join-Path $PSScriptRoot 'SnowDev.zip') -C (Split-Path $dir)
+  & (Join-Path $env:SystemRoot 'System32\\tar.exe') -x -f (Join-Path $PSScriptRoot 'Stott.zip') -C (Split-Path $dir)
   if ($LASTEXITCODE -ne 0) { throw "tar couldn't unpack the app (exit $LASTEXITCODE)." }
-  $exe = Join-Path $dir 'SnowDev.exe'
+  $exe = Join-Path $dir 'Stott.exe'
   $icon = Join-Path $dir 'resources\\app\\icons\\icon.ico'
 
   $shell = New-Object -ComObject WScript.Shell
-  $links = @((Join-Path ([Environment]::GetFolderPath('Programs')) 'SnowDev.lnk'), (Join-Path ([Environment]::GetFolderPath('Desktop')) 'SnowDev.lnk'))
+  $links = @((Join-Path ([Environment]::GetFolderPath('Programs')) 'Stott.lnk'), (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Stott.lnk'))
   foreach ($path in $links) {
     $link = $shell.CreateShortcut($path)
     $link.TargetPath = $exe; $link.WorkingDirectory = $dir; $link.IconLocation = "$icon,0"
-    $link.Description = 'SnowDev: user stories, built and tested'
+    $link.Description = 'Stott: user stories, built and tested'
     $link.Save()
   }
 
   $uninstall = Join-Path $dir 'uninstall.ps1'
   @'
-# Removes SnowDev for this user. Your stories, settings and .kiwistack folder are not touched.
-$dir = Join-Path $env:LOCALAPPDATA 'Programs\\SnowDev'
-Get-Process -Name SnowDev -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir*" } | Stop-Process -Force
-Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) 'SnowDev.lnk') -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Desktop')) 'SnowDev.lnk') -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SnowDev' -Recurse -ErrorAction SilentlyContinue
+# Removes Stott for this user. Your stories, settings and .kiwistack folder are not touched.
+$dir = Join-Path $env:LOCALAPPDATA 'Programs\\Stott'
+Get-Process -Name Stott -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir*" } | Stop-Process -Force
+Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) 'Stott.lnk') -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Stott.lnk') -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Stott' -Recurse -ErrorAction SilentlyContinue
 Start-Process -WindowStyle Hidden cmd.exe -ArgumentList '/c', "timeout /t 2 >nul & rmdir /s /q \`"$dir\`""
 '@ | Set-Content -LiteralPath $uninstall -Encoding UTF8
 
-  $key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SnowDev'
+  $key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Stott'
   New-Item -Path $key -Force | Out-Null
   $values = @{
-    DisplayName = 'SnowDev'; DisplayVersion = '${VERSION}'; Publisher = 'SnowDev'; DisplayIcon = $icon; InstallLocation = $dir
+    DisplayName = 'Stott'; DisplayVersion = '${VERSION}'; Publisher = 'Stott'; DisplayIcon = $icon; InstallLocation = $dir
     UninstallString = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \`"$uninstall\`""
   }
   foreach ($name in $values.Keys) { New-ItemProperty -Path $key -Name $name -Value $values[$name] -PropertyType String -Force | Out-Null }
   New-ItemProperty -Path $key -Name NoModify -Value 1 -PropertyType DWord -Force | Out-Null
   New-ItemProperty -Path $key -Name NoRepair -Value 1 -PropertyType DWord -Force | Out-Null
 
-  # The installer runs hidden; without -WindowStyle Normal SnowDev would inherit that and open minimized.
+  # The installer runs hidden; without -WindowStyle Normal Stott would inherit that and open minimized.
   Start-Process -FilePath $exe -WorkingDirectory $dir -WindowStyle Normal
 } catch {
-  [System.Windows.MessageBox]::Show("SnowDev couldn't be installed: $($_.Exception.Message)", 'SnowDev setup') | Out-Null
+  [System.Windows.MessageBox]::Show("Stott couldn't be installed: $($_.Exception.Message)", 'Stott setup') | Out-Null
   exit 1
 }
 `);
 
 // 3. The installer: an IExpress package that unpacks the two files to a temporary folder and runs install.ps1.
-const target = join(DIST, `SnowDev-Setup-${VERSION}.exe`);
+const target = join(DIST, `Stott-Setup-${VERSION}.exe`);
 const sed = join(WORK, 'snowdev.sed');
 const INSTALL = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File install.ps1';
 writeFileSync(sed, [
@@ -146,13 +153,13 @@ writeFileSync(sed, [
   'FriendlyName=%FriendlyName%', 'AppLaunched=%AppLaunched%', 'PostInstallCmd=%PostInstallCmd%',
   'AdminQuietInstCmd=%AdminQuietInstCmd%', 'UserQuietInstCmd=%UserQuietInstCmd%', 'SourceFiles=SourceFiles',
   '[Strings]',
-  `InstallPrompt=Install SnowDev ${VERSION} for this user?`,
+  `InstallPrompt=Install Stott ${VERSION} for this user?`,
   'DisplayLicense=', 'FinishMessage=',
   `TargetName=${target}`,
-  'FriendlyName=SnowDev setup',
+  'FriendlyName=Stott setup',
   // /Q (quiet) runs the QuietInstCmd lines instead of AppLaunched, so all three are the same.
   `AppLaunched=${INSTALL}`, 'PostInstallCmd=<None>', `AdminQuietInstCmd=${INSTALL}`, `UserQuietInstCmd=${INSTALL}`,
-  'FILE0="install.ps1"', 'FILE1="SnowDev.zip"',
+  'FILE0="install.ps1"', 'FILE1="Stott.zip"',
   '[SourceFiles]', `SourceFiles0=${WORK}\\`,
   '[SourceFiles0]', '%FILE0%=', '%FILE1%=',
   '',

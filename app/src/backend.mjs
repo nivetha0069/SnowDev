@@ -31,7 +31,7 @@ export function isAgentAuthError(raw) {
   } catch { return true; }
 }
 
-const notInHarness = (what) => ({ ok: false, code: 'NOT_IN_HARNESS', message: `This copy of the harness has no ${what} yet. Update SnowDev to a version that has it.` });
+const notInHarness = (what) => ({ ok: false, code: 'NOT_IN_HARNESS', message: `This copy of the harness has no ${what} yet. Update Stott to a version that has it.` });
 
 const MAX_LINES = 3000;
 

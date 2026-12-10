@@ -1,7 +1,7 @@
 // xterm.js draws its theme and cell sizes by putting text into <style> elements it makes itself. The page's CSP
 // (style-src 'self') blocks inline styles, so those rules would never apply. Rather than open the CSP to every inline
 // style, a <style> element's text is put into a constructed stylesheet on the document instead: the CSP does not
-// cover those, and nothing else in SnowDev makes <style> elements. The element xterm gets is an inert <template>
+// cover those, and nothing else in Stott makes <style> elements. The element xterm gets is an inert <template>
 // (even an empty <style> is reported as a CSP violation); xterm only sets its textContent, inserts and removes it.
 // Loaded before xterm.js.
 'use strict';

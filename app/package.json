@@ -2,7 +2,7 @@
   "name": "snowdev-app",
   "version": "0.1.0",
   "private": true,
-  "description": "SnowDev desktop app: runs stories through the role sandboxes with the harness, for people who don't use a terminal.",
+  "description": "Stott desktop app: runs stories through the role sandboxes with the harness, for people who don't use a terminal.",
   "license": "MIT",
   "type": "module",
   "main": "main.mjs",

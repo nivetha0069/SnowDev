@@ -1,4 +1,4 @@
-// SnowDev desktop app, main process. All logic is the harness's (harness/API.md); this file opens the window, keeps
+// Stott desktop app, main process. All logic is the harness's (harness/API.md); this file opens the window, keeps
 // the renderer locked down, and passes calls over IPC to src/backend.mjs.
 //
 //   electron .                   the real harness, on this machine's settings
@@ -15,7 +15,7 @@ import { SCREENSHOT_STEPS } from './src/screenshot-steps.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const INDEX = join(HERE, 'renderer', 'index.html');
-// The window and taskbar icon: SnowDev's mark on its tile (icons/, made from icons/icon.svg).
+// The window and taskbar icon: Stott's mark on its tile (icons/, made from icons/icon.svg).
 const ICON = join(HERE, 'icons', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 
 function parseArgs(argv) {
@@ -151,7 +151,7 @@ function openTerminal(dir) {
     } else {
       // start gives PowerShell a console window of its own; spawned directly it would find no input and exit.
       // dir is a folder that exists, and a Windows path holds no quote marks, so quoting it is enough.
-      launch(process.env.ComSpec || 'cmd.exe', ['/d', '/c', `start "SnowDev" /D "${dir}" powershell.exe -NoExit -NoLogo`],
+      launch(process.env.ComSpec || 'cmd.exe', ['/d', '/c', `start "Stott" /D "${dir}" powershell.exe -NoExit -NoLogo`],
         { ...opts, windowsVerbatimArguments: true });
     }
   } else if (process.platform === 'darwin') {
@@ -172,10 +172,10 @@ let nextTerm = 1;
 const fromWindow = (e) => win && e.sender === win.webContents;
 const size = (n, max) => Math.max(2, Math.min(max, Math.floor(Number(n)) || 0));
 const ownWindow = (fn) => (e, ...a) => (fromWindow(e) ? fn(e, ...a)
-  : { ok: false, code: 'NOT_ALLOWED', message: 'Only the SnowDev window can use its terminals.' });
+  : { ok: false, code: 'NOT_ALLOWED', message: 'Only the Stott window can use its terminals.' });
 
 ipcMain.handle('term-open', ownWindow(wrap(async (_b, dir, cols, rows) => {
-  if (!ptyLib) return { ok: false, code: 'NO_PTY', message: 'This copy of SnowDev has no terminal of its own; open one in a new window instead.' };
+  if (!ptyLib) return { ok: false, code: 'NO_PTY', message: 'This copy of Stott has no terminal of its own; open one in a new window instead.' };
   if (typeof dir !== 'string' || !existsSync(dir) || !statSync(dir).isDirectory()) return { ok: false, code: 'NO_FOLDER', message: "That folder doesn't exist." };
   const shell = process.platform === 'win32' ? 'powershell.exe' : process.env.SHELL || '/bin/bash';
   const p = ptyLib.spawn(shell, process.platform === 'win32' ? ['-NoLogo'] : [], {
@@ -232,7 +232,7 @@ function createWindow() {
     height: Math.min(860, area.height),
     minWidth: 980,
     minHeight: 640,
-    title: 'SnowDev',
+    title: 'Stott',
     icon: ICON,
     backgroundColor: pageColour(),
     show: false,
@@ -257,7 +257,7 @@ function createWindow() {
 
 function menu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: 'File', submenu: [{ role: 'quit', label: 'Quit SnowDev' }] },
+    { label: 'File', submenu: [{ role: 'quit', label: 'Quit Stott' }] },
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
     { label: 'View', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] },
   ]));
@@ -318,7 +318,7 @@ app.whenReady().then(async () => {
   nativeTheme.themeSource = THEMES.includes(theme) ? theme : 'dark';
   const demo = args.demo || Boolean(readPrefs().demo);
   startBackend(demo).catch((e) => {
-    dialog.showErrorBox('SnowDev could not start', e?.stack || String(e));
+    dialog.showErrorBox('Stott could not start', e?.stack || String(e));
     app.exit(1);
   });
   createWindow();

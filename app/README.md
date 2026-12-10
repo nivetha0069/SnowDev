@@ -1,4 +1,7 @@
-# SnowDev desktop app
+# Stott
+
+Stott is the SnowDev desktop app, named for stotting, the springy bounding run of a gazelle. Until December 2026 the
+app itself was called SnowDev.
 
 A desktop front end for the SnowDev harness (`harness/`). Every decision stays in the harness: the app shows what the
 harness reports and passes your clicks back to it. It is made for consultants rather than developers, so it uses plain
@@ -20,7 +23,7 @@ its program the first time it runs. If `npm run app` says Electron is missing, r
 `node node_modules/electron/install.js` once.
 
 The app opens on the stories list, or on the setup check if there are no stories yet. Settings has the folders
-(SnowDev folder, app repository, story work folder) and the name recorded when you check a brief or sign off. The
+(engine folder, app repository, story work folder) and the name recorded when you check a brief or sign off. The
 harness keeps them in `harness.json` in your `.kiwistack` folder.
 
 ## Install on Windows
@@ -29,13 +32,14 @@ harness keeps them in `harness.json` in your `.kiwistack` folder.
 npm run app:package
 ```
 
-This builds `app/dist/SnowDev-Setup-<version>.exe` (about 150 MB, a few minutes) with nothing to download: it uses
+This builds `app/dist/Stott-Setup-<version>.exe` (about 150 MB, a few minutes) with nothing to download: it uses
 the Electron that `npm install` already fetched, plus `tar.exe` and IExpress, which come with Windows. To bundle another copy of the harness, such as a checkout with
 changes not committed yet, add `-- --harness <folder>`; the `roles` folder beside it is bundled too, since each
 role's sandbox is set up from `roles/<role>`. Run the setup
-file and it installs SnowDev for you alone, without admin rights, in `%LOCALAPPDATA%\Programs\SnowDev`. It adds
-Start menu and desktop shortcuts, adds SnowDev to Settings, Apps so you can remove it there, and then starts it.
-`SnowDev-Setup-<version>.exe /Q` installs without asking.
+file and it installs Stott for you alone, without admin rights, in `%LOCALAPPDATA%\Programs\Stott`. It adds
+Start menu and desktop shortcuts, adds Stott to Settings, Apps so you can remove it there, and then starts it.
+`Stott-Setup-<version>.exe /Q` installs without asking. If the app is still installed under its old name
+(`Programs\SnowDev`), the installer removes that copy first; stories and settings stay.
 
 The installed app runs the harness it was built with, on the settings in your `.kiwistackharness.json`, so it
 shows the same stories as `npm run app`. Removing it leaves your stories, settings and `.kiwistack` folder alone.
@@ -119,25 +123,28 @@ test round, because an older harness would run it as a whole new developer build
 ![Stories in the dark theme](screenshots/15-stories-dark.png)
 
 Both themes use deep purple, black and white, with acid lime for what needs you and mandarin for what is running: big
-headings and numbers, flat colour with a coarse sand grain over it, solid cards, flat violet hero cards, and three
-thin sweeping dunes in Barbie pink, flame orange and acid lime along the foot of the window, each fading out below
-its crest, like a year-in-review poster. The dunes drift, swell and lean slowly on their own, each at its own pace;
-only their layers move for that, so the graphics card does it without redrawing (under 1% of a core). Nothing glows or blurs.
+headings and numbers, flat colour with a coarse sand grain over it, solid cards and flat violet hero cards, like a
+year-in-review poster. Nothing glows or blurs.
 
-The screens answer the cursor. The dunes are liquid (`renderer/dunes.js`): as the cursor passes, the crests swell up
-towards it like blobs, wobble back when it leaves, and a click splashes the sand and sends ripples along the crests.
-That only runs while something moves (about 8% of a core with the cursor sweeping, nothing once it settles). The three
-dunes also slide with the cursor at different speeds, the front one most, and story rows lean towards it on a hard
-ledge (`renderer/pointer.js`).
-A running role has a mandarin strip marching along the top of its lane, and a lane that changes state gives a small
-bounce. With reduced motion turned on in Windows the dunes and rows stay still and nothing animates.
+Behind every screen, across the whole window, is ink in water in Barbie pink, acid lime and flame orange
+(`renderer/flow.js`): a small fluid simulation on the graphics card. A plume of orange keeps pouring in at the top and
+winds down through the middle, a slow current keeps it all turning, and now and then a fresh drop of ink lands. The
+cursor pushes the water and pours ink into it, denser the faster it moves, and a click drops a bright burst. The ink
+is kept deep in the dark theme and pale in the light one, and text standing straight on it has a soft halo in the page
+colour, so every screen stays readable. It draws 60 times a second while the cursor is busy (about 11% of a core), 30
+at rest (about 6%), 15 while another window has the focus, and nothing while the window is minimised. Without WebGL2
+the background stays plain.
+
+Story rows lean towards the cursor on a hard ledge (`renderer/pointer.js`). A running role has a mandarin strip
+marching along the top of its lane, and a lane that changes state gives a small bounce. With reduced motion turned on
+in Windows the ink settles into one still picture and nothing animates.
 
 The dark theme is the default; the
 light one is white with deep purple. Choose one under Settings, Appearance, or choose "Same as Windows" to follow
 the colour mode in Windows settings. The choice is saved in the app's own preferences and also sets the window's
 title bar.
 
-Each role on the Roles screen shows the mark of the agent it runs (Claude Code or Codex). The SnowDev mark in the sidebar (`renderer/img/snowdev.svg`) is the app's own: a leaping
+Each role on the Roles screen shows the mark of the agent it runs (Claude Code or Codex). The Stott mark in the sidebar (`renderer/img/snowdev.svg`) is the app's own: a leaping
 gazelle in heat colours with lime horns. The same mark on its tile is the window and taskbar icon (`icons/`: `icon.svg` is
 the source, and `icons/render-icon.cjs` says how to remake `icon.png` and `icon.ico` from it).
 

@@ -254,7 +254,7 @@ function fakeSbx({ settings, delay }) {
  */
 export async function createDemo({ delay = 450, seed = true, base } = {}) {
   // The long form of the temp folder: Windows often gives an 8.3 short name (C:\Users\NAME~1\...).
-  base = base || mkdtempSync(join(realpathSync.native(tmpdir()), 'SnowDev demo '));
+  base = base || mkdtempSync(join(realpathSync.native(tmpdir()), 'Stott demo '));
   const home = join(base, 'home');
   const appRepo = join(base, 'app repo');
   const worktrees = join(base, 'story worktrees');
@@ -267,7 +267,7 @@ export async function createDemo({ delay = 450, seed = true, base } = {}) {
   let settings = null;
   const fake = fakeSbx({ settings: () => settings, delay });
   const exec = async (cmd, args = [], opts = {}) => {
-    if (cmd === 'git') return realExec('git', ['-c', 'user.name=SnowDev demo', '-c', 'user.email=demo@snowdev.invalid', ...args], opts);
+    if (cmd === 'git') return realExec('git', ['-c', 'user.name=Stott demo', '-c', 'user.email=demo@stott.invalid', ...args], opts);
     if (/sbx/i.test(cmd)) return fake.sbx(args, opts);
     if (/^where(\.exe)?$|^which$/.test(cmd)) return args[0] === 'claude' ? ok('C:\\Program Files\\Claude\\claude.exe (demo)') : fail('not found');
     if (/powershell/i.test(cmd)) return ok('1');

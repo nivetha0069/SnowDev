@@ -1,4 +1,4 @@
-/* SnowDev. Deep purple, black and white, in the manner of a year-in-review story deck: rounded story cards, huge
+/* Stott. Deep purple, black and white, in the manner of a year-in-review story deck: rounded story cards, huge
    numbers, pill labels, flat colour and sand grain (the wrapped section near the end).
    Type: JetBrains Mono for headlines, numbers, names and output; Inter for reading. Both SIL OFL, in fonts/.
    Purple means ready or done, acid lime means it needs you (and lights the big numbers), red means a problem. */
@@ -129,7 +129,7 @@ p { margin: 0 0 10px; }
 .shell { display: grid; grid-template-columns: 256px minmax(0, 1fr); height: 100vh; }
 .side { background: var(--side); color: var(--side-ink); display: flex; flex-direction: column; padding: 24px 16px 18px; overflow: auto; border-right: 1px solid var(--side-line); }
 .brand { display: grid; grid-template-columns: 48px 1fr; column-gap: 12px; align-items: center; padding: 0 6px 24px; }
-/* SnowDev's own mark (img/snowdev.svg): a leaping gazelle, on a deep purple tile */
+/* Stott's own mark (img/snowdev.svg): a leaping gazelle, on a deep purple tile */
 .brand-mark { grid-row: span 2; width: 48px; height: 48px; border-radius: 14px; position: relative;
   background: url("img/snowdev.svg") center / 40px no-repeat, var(--p-800);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
@@ -481,10 +481,10 @@ details.edit[open] > summary { margin-bottom: 14px; }
 }
 
 /* ==== wrapped =======================================================================================================
-   Colour and sand grain, like a year-in-review poster: no glow, no blur, no shimmer, no glass. Three thin dunes in
-   Barbie pink, flame orange and acid lime run along the foot of the window: they drift on their own, slide with the
-   cursor, and their crests are liquid (renderer/dunes.js); a coarse grain over everything gives the colour its texture. Cards are solid, and story rows lean towards the cursor and stand on a
-   hard ledge. renderer/pointer.js feeds the cursor in (--px, --py on the page; --tx, --ty on the story row under it). */
+   Colour and sand grain, like a year-in-review poster: no glow, no blur, no shimmer, no glass. Behind everything,
+   ink in water in Barbie pink, acid lime and flame orange (renderer/flow.js); a coarse grain over everything gives the
+   colour its texture. Cards are solid, and story rows lean towards the cursor and stand on a hard ledge.
+   renderer/pointer.js feeds the cursor in (--tx, --ty on the story row under it). */
 
 :root {
   /* sand: grey fractal noise, blended as an overlay so it lightens and darkens the colour under it */
@@ -496,24 +496,19 @@ details.edit[open] > summary { margin-bottom: 14px; }
   :root { --grain-opacity: 0.32; --ledge: var(--p-500); }
 }
 
-/* the dunes behind the pages (dunes.js draws them and makes them liquid), under a dusk that warms towards them. Each
-   ridge is a layer of its own that drifts, swells and leans on its own slow clock, so together they never repeat the
-   same shape; and each slides with the cursor at its own speed, the front one most. */
-:root { --dusk: rgba(255, 90, 31, 0.07); }
-@media (prefers-color-scheme: dark) { :root { --dusk: rgba(255, 63, 164, 0.13); } }
-body::before { content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
-  background: linear-gradient(180deg, transparent 30%, var(--dusk) 58%, transparent 80%); }
-.dunes { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
-.dune {
-  position: absolute; left: -12vw; width: 124vw; bottom: -6vh; height: 100vh; overflow: visible;
-  transform-origin: 50% 100%; will-change: transform; transition: translate 1s cubic-bezier(0.2, 0.8, 0.2, 1);
+/* the moving background behind every screen (flow.js draws it): ink in water across the whole window, in Barbie
+   pink, acid lime and flame orange. The grain over the page gives it its speckle. Without WebGL2 the page stays plain. */
+:root {
+  --flow-ground: #fff7f3; --flow-line-a: #ff4fae; --flow-line-b: #9cc400; --flow-plume: #ff6a2a; --flow-glow: #ffd9b8;
+  --flow-amount: 0.42;
 }
-.dune-pink { animation: flow-a 23s ease-in-out infinite alternate; translate: calc(var(--px, 0) * 18px) 0; }
-.dune-orange { animation: flow-b 17s ease-in-out infinite alternate; translate: calc(var(--px, 0) * 40px) calc(var(--py, 0) * 7px); }
-.dune-lime { animation: flow-c 13s ease-in-out infinite alternate; translate: calc(var(--px, 0) * 70px) calc(var(--py, 0) * 12px); }
-@keyframes flow-a { 0% { transform: translateX(0) scaleY(1) skewX(0deg); } 50% { transform: translateX(-3.5%) scaleY(1.07) skewX(-4deg); } 100% { transform: translateX(2%) scaleY(0.96) skewX(3deg); } }
-@keyframes flow-b { 0% { transform: translateX(0) scaleY(1) skewX(0deg); } 50% { transform: translateX(3%) scaleY(0.93) skewX(5deg); } 100% { transform: translateX(-2.5%) scaleY(1.06) skewX(-3deg); } }
-@keyframes flow-c { 0% { transform: translateX(0) scaleY(1) skewX(0deg); } 50% { transform: translateX(-2.5%) scaleY(1.1) skewX(-5deg); } 100% { transform: translateX(3%) scaleY(0.95) skewX(4deg); } }
+@media (prefers-color-scheme: dark) {
+  :root { --flow-ground: #0a0610; --flow-line-a: #ff3fa4; --flow-line-b: #c6f432; --flow-plume: #ff5a1f; --flow-glow: #fff0e0; --flow-amount: 0.78; }
+}
+.flow { position: fixed; inset: 0; z-index: 0; width: 100vw; height: 100vh; pointer-events: none; display: block; }
+/* text that stands straight on the ink keeps a soft halo in the page colour, so it reads whatever swirls behind it */
+.main { text-shadow: 0 0 3px var(--page), 0 0 14px var(--page), 0 0 28px var(--page); }
+.no-flow .main, .main :is(.card, .run-row, .signbar, .lane, .tabs, .btn, button, input, textarea, select, pre, table, .term-host, .chip) { text-shadow: none; }
 body::after {
   content: ""; position: fixed; inset: 0; z-index: 3; pointer-events: none;
   opacity: var(--grain-opacity); mix-blend-mode: overlay; background-image: var(--grain);
@@ -535,8 +530,7 @@ body::after {
 }
 .run-row:active { transform: perspective(900px) translateY(0); box-shadow: 0 0 0 var(--ledge); }
 
-/* hero cards and the sign-off bar: one flat violet block with heavy grain (no dunes: they would run under the text
-   and melt into the dunes behind the card) */
+/* hero cards and the sign-off bar: one flat violet block with heavy grain */
 .card.next, .card.summary, .signbar { position: relative; overflow: hidden; isolation: isolate; background: var(--p-600); }
 .card.next::after, .card.summary::after, .signbar::after {
   content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0.45; mix-blend-mode: overlay; background-image: var(--grain);
@@ -578,7 +572,6 @@ h1 .accent { color: var(--mandarin-deep); }
 .nav button:hover { transform: translateX(3px); }
 
 @media (prefers-reduced-motion: reduce) {
-  .dune { animation: none; translate: none; }
   .run-row:hover { transform: none; }
   .nav button:hover { transform: none; }
 }
