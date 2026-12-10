@@ -1,0 +1,43 @@
+# Gate 2 of the delivery pipeline: install the pull request on the test instance.
+# It is skipped until the repo has a test instance: set the repository variable SN_TEST_INSTANCE_URL and the
+# secrets SN_TEST_OAUTH_CLIENT_ID and SN_TEST_OAUTH_CLIENT_SECRET (a service account with OAuth client credentials).
+# This file has never run against an instance.
+name: Test install
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+# One pull request on the test instance at a time.
+concurrency:
+  group: test-instance
+  cancel-in-progress: false
+
+jobs:
+  install:
+    name: Gate 2 - install on test
+    if: vars.SN_TEST_INSTANCE_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install packages from the lock file
+        run: npm ci
+      - name: Build the app
+        run: npx now-sdk build
+      - name: Install on the test instance
+        env:
+          SN_SDK_NODE_ENV: SN_SDK_CI_INSTALL
+          SN_SDK_INSTANCE_URL: ${{ vars.SN_TEST_INSTANCE_URL }}
+          SN_SDK_AUTH_TYPE: oauth
+          SN_SDK_OAUTH_CLIENT_ID: ${{ secrets.SN_TEST_OAUTH_CLIENT_ID }}
+          SN_SDK_OAUTH_CLIENT_SECRET: ${{ secrets.SN_TEST_OAUTH_CLIENT_SECRET }}
+        run: npx now-sdk install
+      # Not written yet: run the app's ATF suite and an Instance Scan on the test instance, and fail the job on
+      # a failed test or a new finding.

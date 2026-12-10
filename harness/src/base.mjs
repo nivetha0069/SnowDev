@@ -70,7 +70,13 @@ export function defaultContext(overrides = {}) {
   };
 }
 
-const SETTING_KEYS = ['kiwiRoot', 'appRepo', 'worktrees', 'sandboxRoot', 'signer'];
+const SETTING_KEYS = ['kiwiRoot', 'appRepo', 'worktrees', 'sandboxRoot', 'signer', 'sdkAlias', 'agents'];
+
+/**
+ * The agents a role can run on (src/agents.mjs says how each one runs). settings.agents switches a role off its
+ * default, for example when Codex is out of tokens, or the verifier between Gemini 4 Neon (agy) and Muse Wonder (muse).
+ */
+export const AGENTS = ['claude', 'codex', 'agy', 'muse'];
 
 export function loadSettings(ctx) {
   const file = join(ctx.home, 'harness.json');
@@ -85,6 +91,10 @@ export function loadSettings(ctx) {
     worktrees: saved.worktrees || join(dirname(kiwiRoot), '.snowdev-worktrees'),
     sandboxRoot: saved.sandboxRoot || '/work',
     signer: saved.signer || '',
+    // The now-sdk auth alias the person installs with (now-sdk install --auth <alias>), for the install prompt.
+    sdkAlias: saved.sdkAlias || '',
+    // Which agent a role runs on, when not its default: { "tester-1": "claude" }.
+    agents: saved.agents && typeof saved.agents === 'object' ? saved.agents : {},
   };
 }
 
@@ -93,6 +103,11 @@ export function saveSettings(ctx, partial = {}) {
   if (unknown.length) throw new HarnessError('BAD_INPUT', `Unknown setting ${unknown.join(', ')}. Known: ${SETTING_KEYS.join(', ')}.`);
   for (const k of ['kiwiRoot', 'appRepo', 'worktrees']) {
     if (partial[k] && /,/.test(partial[k])) throw new HarnessError('BAD_INPUT', `${k} has a comma in it; sbx would split it. Pick a folder without one.`);
+  }
+  if (partial.agents !== undefined) {
+    if (!partial.agents || typeof partial.agents !== 'object' || Array.isArray(partial.agents)) throw new HarnessError('BAD_INPUT', 'agents must be an object of role → agent.');
+    const bad = Object.entries(partial.agents).filter(([, a]) => !AGENTS.includes(a));
+    if (bad.length) throw new HarnessError('BAD_INPUT', `No agent called ${bad.map(([, a]) => a).join(', ')}. Agents: ${AGENTS.join(', ')}.`);
   }
   const next = { ...loadSettings(ctx), ...partial };
   mkdirSync(ctx.home, { recursive: true });

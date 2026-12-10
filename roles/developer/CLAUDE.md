@@ -37,6 +37,16 @@ For each criterion in `acceptance.md`, in order:
 4. `now-sdk install` to dev. The bench-only dev user is already authenticated; never type credentials.
 5. Run your suite with `sn_atf_run_suite` and fix what fails.
 
+Three rules the build can't check, each of which broke a real install:
+- In `src/server`, write the `.ts` ending on every relative import (`from './dates.ts'`, not `from './dates'`). The
+  instance looks modules up by exact path, so an import without the ending builds cleanly and then fails at runtime.
+- In an ATF `runServerSideScript` step, refer to an earlier step's output as `steps('<step id>').record_id`. The
+  `{{step['<id>'].record_id}}` form inside a quoted string is a syntax error when the step runs.
+- Put all your tests in one `TestSuite` in `src/fluent/tests/`, so `sn_atf_run_suite` can run them by name.
+
+If this sandbox has no now-sdk login (your prompt says so), you can't install or run tests: build until clean, and say
+in `build.md` that nothing has run.
+
 `src/fluent/acceptance/` belongs to the tester. Never edit it, even when one of its tests looks wrong: say so in
 `fixes.md` instead. Deleting a Fluent record deletes it on the next install, so don't delete one: list it under `## Gaps`.
 
@@ -54,13 +64,28 @@ Write it in the run folder, with these sections:
 - `## ATF`: each of your tests, its criterion and its result.
 - `## Gaps`: writes left undone (`needs_approval`, refused, or a compiler or SDK limit), each with its reason.
 
+## Test rounds
+
+When the sandbox has no now-sdk login, the person installs your commit and the harness starts you again for a test
+round (your prompt says so and names the commit). Run your suite with `sn_atf_run_suite`, read every failure, and
+check with read-only queries what no test covers (the records a test created, the syslog for script errors). Fix
+the source and build until clean. You can't install: if you changed source, start `## ATF` in `build.md` with
+`Needs another install: <why>`, so the person installs again and you get another round.
+
 ## Fix rounds
 
 The harness starts you again when CI is red or a finding stands. Read `ci.log`, `qa.md`, `review.md`, `security.md`
 and `slop.md` in the run folder. Then do kiwi-team's step 6 yourself, as
 `$KIWI_ROOT/plugins/kiwistack/skills/kiwi-team/SKILL.md` describes it: every proven finding becomes `Fix`, `Accept`
-(with a concrete reason) or `Can't fix here`, written to `fixes.md`. Anything under `## Not proven` stays out. Then fix,
-build, install and update `build.md`.
+(with a concrete reason) or `Can't fix here`, written to `fixes.md`. Anything under `## Not proven` stays out.
+
+Findings in `qa.md` start with an owner. Fix those marked `Owner: developer`. List those marked `Owner: tester` or
+`Owner: person` in `fixes.md` as `Tester's` or `Person's`, and don't touch `src/fluent/acceptance/`: tester-1 gets its
+own fix round. If you think a `developer` finding is really the test's fault, write `Accept` with the criterion or
+decision that shows it. Read `decisions.md` again too: a decision newer than `qa.md` can move a finding to you
+(the build no longer meets a decision) or away from you. Follow the decision, and name it in `fixes.md`. Then fix and
+build. Install only if your prompt says now-sdk is logged in; otherwise start
+`## ATF` in `build.md` with `Needs another install: <why>`. Update `build.md`.
 
 ## Done
 

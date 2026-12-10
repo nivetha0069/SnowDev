@@ -43,8 +43,12 @@ app all drive the same code.
 
 A run is a folder `.kiwi/runs/<slug>/` in the app repo, as in kiwi-team.
 
-- `createRun({ story, title?, crawl = true }) -> Run`: writes `TASK.md` (the story word for word), `goal.md` (with
+- `createRun({ story, title?, crawl = true, scope? }) -> Run`: writes `TASK.md` (the story word for word), `goal.md` (with
   `Started (UTC):`), and either `crawl-brief.md` or `decisions.md` with `Crawl: skipped (<reason>)`.
+  - `scope = { name, text }`: a scope document (BRD, runbook, statement of work) as text, saved as `scope.md`. `story`
+    may then be empty. The crawl is off, since a scope document names the client. The requirements role splits it into
+    `stories.md` and lists what it can't build under `## Not in this story`. `readRun(slug).scope` is `{ name }`.
+    Refused (`BAD_INPUT`) when `text` is empty.
 - Runs live under `settings.worktrees/<slug>/`: `story/` is the worktree of branch `story/<slug>`, and after
   sign-off `dev/` and `acceptance/` hold `story/<slug>-dev` and `story/<slug>-acceptance`.
 - `readRunFile(slug, name) -> string`: one file from the run folder, from whichever branch has it.
@@ -68,8 +72,47 @@ A run is a folder `.kiwi/runs/<slug>/` in the app repo, as in kiwi-team.
 
 ## Roles
 
-- `startRole(slug, role, { onLog }) -> { done: Promise<{ code, problems }>, stop() }`. `role` is `crawler`,
+- `recordInstall(slug, { name, tree = 'dev' }) -> { commit, tree, by, at }`. Call it after a person ran
+  `now-sdk install` in a worktree with their own login (an account with MFA can't install from a sandbox): `dev`
+  before the developer's test round, `pr` before tester-2. Records the commit in `readRun(slug).installs`; an entry
+  with no `tree` (recorded before trees were named) is a dev install. Refused (`DIRTY`) while the worktree has
+  uncommitted changes, because the install then matches no commit.
+- `mergeRun(slug, { onLog }) -> { commit, dev, acceptance, built, at, tree }`. Step 4: merges `story/<slug>-dev` and
+  `story/<slug>-acceptance` into `story/<slug>-pr` (cut from dev the first time, in the `pr` worktree), runs `npm ci`
+  when the dependencies are missing or the lock file changed, then `now-sdk build` on the host, and commits the
+  build's ids. A conflict only in `src/fluent/generated/` or `package-lock.json` takes the incoming side, because the
+  build rewrites them; any other conflict undoes the merge (`MERGE_CONFLICT`) for a person to resolve. Refused
+  (`DIRTY`) while dev, acceptance or pr has uncommitted changes; `BUILD_FAILED` leaves the merge commits but commits
+  nothing after them. Each merge is kept in `readRun(slug).merges`. `tree` is the pr worktree's path, to install from.
+- `startRole(slug, 'developer', { round: 'test', onLog })`: the developer's test round. It runs its ATF suite on the
+  instance, fixes what fails and rebuilds, but can't install. Refused (`NOT_INSTALLED`) unless the last recorded
+  install is the dev worktree's current commit. Its result is stored as `roles['developer:test']`.
+- `startRole(slug, 'tester-2', { onLog })`: phase 2 on the `pr` worktree. Refused (`NO_BRANCH`) before a merge and
+  (`NOT_INSTALLED`) unless the last recorded `pr` install is the pr worktree's current commit. It commits `qa.md` only.
+  tester-1 and tester-2 share the `kiwi-sn-tester` registration: don't run them at the same time.
+- `startRole(slug, 'developer' | 'tester-1', { round: 'fix', onLog })`: a fix round from tester-2's `qa.md`. The harness
+  copies `qa.md` (and, for tester-1, the dev branch's `decisions.md`) into the role's run folder and commits it on the
+  role's branch first, so the role's own changes stay within its paths; refused (`DIRTY`) if that worktree has
+  uncommitted changes, and (`NO_FILE`) before tester-2 has written `qa.md`. Each role gets `MAX_FIX_ROUNDS` (2), then
+  `ROUNDS_SPENT`: a person takes over. Only a round the agent finished (exit 0, not `limited`) counts; one cut short by a usage limit or an API error doesn't. `allowRound(slug, { role, name })` (CLI `allow-round`) gives a role one
+  round past the limit for this run; each call is one round, kept in `readRun(slug).extraRounds` with who allowed it. Results are stored as `roles['<role>:fix<n>']`, the count in
+  `readRun(slug).fixRounds`, and each round's usage in `usage-<role>-fix<n>.json`. Merge again after the rounds.
+- Agents. Each role has a default agent: Claude for the crawler, requirements and the developer, Codex for the testers and the
+  reviewer. `AGENTS` is `claude` and `codex`, sbx's built-in agents that run headless here.
+  - `roleAgents() -> { agents, roles: { [role]: { default, current } } }`.
+  - `setRoleAgent(role, agent | null)`: switches a role from now on, for example when Codex is out of tokens. It's saved as
+    `settings.agents`; `null` puts the role back on its default.
+  - `startRole(slug, role, { agent })`: switches it for this run only.
+  - A role on another agent gets its own sandbox (`sd-<slug>-<role>-<agent>`). It gets its role file under the name
+    that agent reads (`CLAUDE.md` or `AGENTS.md`).
+  - A tester or reviewer on the developer's agent logs a warning: its findings are no longer independent of the build.
+  - `roles[role].agent` records which agent ran.
+- `startRole(slug, role, { onLog }) -> { done: Promise<{ code, agent, problems, needsInstall, limited }>, stop() }`.
+  `limited` is true when the agent stopped because its tokens ran out. The log then names the agent to switch to;
+  the partial work stays in the worktree for it. `needsInstall`
+  is true when the developer changed source and had no now-sdk login: install, `recordInstall`, then the test round. `role` is `crawler`,
   `requirements`, `developer`, `tester-1`, `tester-2` or `reviewer`. `onLog(line)` streams progress lines (`> ...`)
   and the agent's JSON output lines. `problems` lists paths the role changed outside its own; then nothing is
-  committed. Refusals: `BRIEF_NOT_CHECKED`, `NOT_SIGNED_OFF`, `NOT_BUILT_YET` (`tester-2` and `reviewer` need the
-  merge step, which isn't built yet).
+  committed. Refusals: `BRIEF_NOT_CHECKED`, `NOT_SIGNED_OFF`, `NO_BRANCH` (`tester-2` before a merge), `NO_PR`
+  (`reviewer` before `recordPr`), `NOT_INSTALLED`, `BAD_INPUT` (a round the role doesn't have), `NOT_SIGNED_IN` (a Codex
+  sandbox not yet signed in: the message gives the `sbx exec -it <sandbox> codex login --device-auth` to run).

@@ -1,0 +1,31 @@
+# Gate 1 of the delivery pipeline: every pull request must build from a clean checkout.
+# The harness copies this file into an app repo's main branch.
+name: PR build
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Gate 1 - build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install packages from the lock file
+        run: npm ci
+      - name: Build the app
+        run: npx now-sdk build
+      - name: The tester's acceptance tests are in the pull request
+        run: test -f src/fluent/acceptance/acceptance.now.ts

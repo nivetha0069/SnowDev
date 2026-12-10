@@ -13,7 +13,7 @@ const HOST = 'dev000000.service-now.com';
 const SCOPE = 'x_1234_acme_app';
 
 /** A temporary home, app repo and worktrees folder, and a harness whose sbx calls go to `sbx(args, opts)`. */
-async function setup({ sbx = () => ({ code: 0, stdout: '', stderr: '' }), resolves = true } = {}) {
+async function setup({ sbx = () => ({ code: 0, stdout: '', stderr: '' }), resolves = true, sdkLoginEnv = async () => null } = {}) {
   const base = mkdtempSync(join(tmpdir(), 'snowdev-harness-'));
   const home = join(base, 'home');
   const app = join(base, 'app');
@@ -34,6 +34,7 @@ async function setup({ sbx = () => ({ code: 0, stdout: '', stderr: '' }), resolv
     exec,
     now: () => new Date('2026-12-07T10:00:00Z'),
     resolveHost: async (host) => { if (!resolves) throw new Error(`no ${host}`); },
+    sdkLoginEnv,
   });
   await h.saveSettings({ appRepo: app, worktrees: join(base, 'worktrees'), kiwiRoot: join(import.meta.dirname, '..', '..') });
   await realExec('git', ['init', app]);
@@ -148,6 +149,20 @@ test('a run without the crawl records the skip in decisions.md', async () => {
   assert.match(await h.readRunFile(run.slug, 'decisions.md'), /^Crawl: skipped \(/m);
 });
 
+test('a scope document stands in for the story, turns the crawl off, and reaches the requirements prompt', async () => {
+  const { h, calls } = await setup({ sbx: fakeSbx(() => {}) });
+  await assert.rejects(h.createRun({ scope: { name: 'brd.docx', text: '  ' } }), { code: 'BAD_INPUT' });
+  const run = await h.createRun({ title: 'Contracts', scope: { name: 'brd.docx', text: '# Contracts\n\nRequest a contract.' } });
+  assert.equal(run.crawl, false);
+  assert.deepEqual((await h.readRun(run.slug)).scope, { name: 'brd.docx' });
+  assert.match(await h.readRunFile(run.slug, 'scope.md'), /Request a contract\./);
+  assert.match(await h.readRunFile(run.slug, 'TASK.md'), /brd\.docx/);
+  assert.match(await h.readRunFile(run.slug, 'decisions.md'), /Crawl: skipped \(the run works from a scope document/);
+  await (await h.startRole(run.slug, 'requirements')).done;
+  const execCall = calls.find((c) => c.args[0] === 'exec' && c.args.includes('claude'));
+  assert.match(execCall.args.at(-4), /scope\.md in the run folder.*stories\.md.*## Not in this story/s);
+});
+
 test('sign-off: criteria parse, the line matches the proof gate, and the -dev and -acceptance branches appear', async () => {
   const { h, app } = await setup();
   const run = await h.createRun({ story: 'Equipment requests', crawl: false });
@@ -172,7 +187,8 @@ test('sign-off: criteria parse, the line matches the proof gate, and the -dev an
   assert.equal(run2.branches.dev, 'story/equipment-requests-dev');
   await assert.rejects(h.signOff(run.slug, { name: 'Someone else' }), { code: 'SIGNED_OFF' });
   await assert.rejects(h.saveAcceptance(run.slug, ACCEPTANCE), { code: 'SIGNED_OFF' });
-  await assert.rejects(h.startRole(run.slug, 'reviewer'), { code: 'NOT_BUILT_YET' });
+  await assert.rejects(h.startRole(run.slug, 'reviewer'), { code: 'NO_PR' });
+  await assert.rejects(h.startRole(run.slug, 'tester-2'), { code: 'NO_BRANCH' }, 'tester-2 needs a merge first');
 });
 
 test('sign-off is refused when there are no criteria', async () => {
@@ -188,6 +204,7 @@ function fakeSbx(writeFiles) {
   return (args, opts) => {
     if (args[0] === 'ls') return { code: 0, stdout: `SANDBOX AGENT\n${state.sandboxes.join('\n')}`, stderr: '' };
     if (args[0] === 'create') { state.sandboxes.push(args[2]); return { code: 0, stdout: '', stderr: '' }; }
+    if (args[0] === 'exec' && args.includes('login')) return { code: 0, stdout: 'Logged in using ChatGPT', stderr: '' };
     if (args[0] === 'exec' && (args.includes('claude') || args.includes('codex'))) {
       writeFiles();
       opts.onLine?.('{"type":"assistant","message":"working"}');
@@ -228,6 +245,16 @@ test('startRole runs requirements in its sandbox, points its server at the story
   const log = (await realExec('git', ['-C', join(runDir, '..', '..', '..'), 'log', '--oneline'])).stdout;
   assert.match(log, /requirements: equipment-requests/);
   assert.ok(logs.some((l) => /running requirements/.test(l)));
+  assert.ok(execCall.args.includes('ENABLE_CLAUDEAI_MCP_SERVERS=false'), 'a role must not get the person\'s claude.ai connectors');
+
+  // A second run reuses the sandbox, so its server must be reloaded to pick up the new registration and code.
+  calls.length = 0;
+  await (await h.startRole(run.slug, 'requirements')).done;
+  assert.ok(!calls.some((c) => c.args[0] === 'create'));
+  const unload = calls.findIndex((c) => c.args[1] === 'unload' && c.args.includes('kiwi-sn-readonly'));
+  const load = calls.findIndex((c) => c.args[1] === 'load' && c.args.includes('sd-equipment-requests-requirements'));
+  const exec = calls.findIndex((c) => c.args[0] === 'exec' && c.args.includes('claude'));
+  assert.ok(unload >= 0 && load > unload && exec > load, 'unload, then load, then run the agent');
 });
 
 test('startRole leaves changes uncommitted when a role writes outside its paths', async () => {
@@ -239,6 +266,164 @@ test('startRole leaves changes uncommitted when a role writes outside its paths'
   const result = await done;
   assert.equal(result.problems.length, 1);
   assert.match(result.problems[0], /sneaky\.js/);
+});
+
+/** A signed-off run, ready for the developer and tester-1. */
+async function signedRun(h) {
+  const run = await h.createRun({ story: 'Equipment requests', crawl: false });
+  await h.saveAcceptance(run.slug, ACCEPTANCE);
+  await h.signOff(run.slug, { name: 'Nivetha' });
+  return run;
+}
+
+test('the developer gets a now-sdk login and is told to install and test, when one is configured', async () => {
+  const login = { SN_SDK_NODE_ENV: 'SN_SDK_CI_INSTALL', SN_SDK_AUTH_TYPE: 'oauth', SN_SDK_INSTANCE_URL: `https://${HOST}`, SN_SDK_OAUTH_CLIENT_ID: 'id', SN_SDK_OAUTH_CLIENT_SECRET: 'secret' };
+  const { h, calls } = await setup({ sbx: fakeSbx(() => {}), sdkLoginEnv: async () => login });
+  const run = await signedRun(h);
+  const logs = [];
+  await (await h.startRole(run.slug, 'developer', { onLog: (l) => logs.push(l) })).done;
+  const execCall = calls.find((c) => c.args[0] === 'exec' && c.args.includes('claude'));
+  for (const [k, v] of Object.entries(login)) assert.ok(execCall.args.includes(`${k}=${v}`), `${k} must reach the agent`);
+  assert.match(execCall.args.at(-4), /now-sdk install, then run your suite with sn_atf_run_suite/);
+  assert.ok(!logs.some((l) => l.includes('secret')), 'the login must never be logged');
+});
+
+test('without a now-sdk login the developer only builds', async () => {
+  const { h, calls } = await setup({ sbx: fakeSbx(() => {}) });
+  const run = await signedRun(h);
+  await (await h.startRole(run.slug, 'developer')).done;
+  const execCall = calls.find((c) => c.args[0] === 'exec' && c.args.includes('claude'));
+  assert.ok(!execCall.args.some((a) => a.startsWith('SN_SDK_')));
+  assert.match(execCall.args.at(-4), /do not run now-sdk install/);
+});
+
+test('install, record, test round: the developer tests only the commit that is installed', async () => {
+  let devTree;
+  let writeSource = true;
+  const { h, calls } = await setup({ sbx: fakeSbx(() => {
+    if (!writeSource) return;
+    mkdirSync(join(devTree, 'src', 'fluent'), { recursive: true });
+    writeFileSync(join(devTree, 'src', 'fluent', 'table.now.ts'), `// ${Date.now()}`);
+  }) });
+  const run = await signedRun(h);
+  devTree = join(run.dir, '..', '..', '..', '..', 'dev');
+
+  // Without a login, a build that changes source needs the person to install it.
+  const build = await (await h.startRole(run.slug, 'developer')).done;
+  assert.equal(build.needsInstall, true);
+  await assert.rejects(h.startRole(run.slug, 'developer', { round: 'test' }), { code: 'NOT_INSTALLED' });
+  await assert.rejects(h.startRole(run.slug, 'tester-1', { round: 'test' }), { code: 'BAD_INPUT' });
+
+  // An install of an uncommitted tree matches no commit, so it can't be recorded.
+  writeFileSync(join(devTree, 'src', 'fluent', 'hand-fix.now.ts'), '// fix');
+  await assert.rejects(h.recordInstall(run.slug, { name: 'Nivetha' }), { code: 'DIRTY' });
+  await realExec('git', ['-C', devTree, 'add', '-A']);
+  await realExec('git', ['-C', devTree, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'hand fix']);
+
+  const installed = await h.recordInstall(run.slug, { name: 'Nivetha' });
+  assert.match(installed.commit, /^[0-9a-f]{40}$/);
+  assert.equal((await h.readRun(run.slug)).installs.length, 1);
+
+  writeSource = false;
+  calls.length = 0;
+  const round = await (await h.startRole(run.slug, 'developer', { round: 'test' })).done;
+  const execCall = calls.find((c) => c.args[0] === 'exec' && c.args.includes('claude'));
+  assert.match(execCall.args.at(-4), new RegExp(`test round: the person installed your commit ${installed.commit.slice(0, 8)}`));
+  assert.equal(round.needsInstall, false, 'a round that changed no source needs no install');
+  assert.ok((await h.readRun(run.slug)).roles['developer:test']);
+});
+
+test("now-sdk's .now/ build cache does not stop a role's work being committed", async () => {
+  let tree;
+  const { h } = await setup({ sbx: fakeSbx(() => {
+    mkdirSync(join(tree, 'src', 'fluent', 'acceptance'), { recursive: true });
+    writeFileSync(join(tree, 'src', 'fluent', 'acceptance', 'ac1.now.ts'), '// test');
+    mkdirSync(join(tree, '.now'), { recursive: true });
+    writeFileSync(join(tree, '.now', 'bom.json'), '{}');
+    mkdirSync(join(tree, 'src', 'fluent', 'generated'), { recursive: true });
+    writeFileSync(join(tree, 'src', 'fluent', 'generated', 'keys.ts'), '// ids');
+  }) });
+  const run = await signedRun(h);
+  tree = join(run.dir, '..', '..', '..', '..', 'acceptance');
+  const result = await (await h.startRole(run.slug, 'tester-1')).done;
+  assert.deepEqual(result.problems, []);
+  assert.ok(!existsSync(join(tree, 'src', 'fluent', 'generated', 'keys.ts')), "the tester's generated keys.ts is put back, not committed");
+});
+
+test('tester-1 switched to Claude gets its own sandbox, its role file as CLAUDE.md, and a warning about independence', async () => {
+  const { h, calls } = await setup({ sbx: fakeSbx(() => {}) });
+  const run = await signedRun(h);
+  const logs = [];
+  const r = await (await h.startRole(run.slug, 'tester-1', { agent: 'claude', onLog: (l) => logs.push(l) })).done;
+  assert.equal(r.agent, 'claude');
+  const create = calls.find((c) => c.args[0] === 'create');
+  assert.equal(create.args[2], 'sd-equipment-requests-tester-1-claude');
+  assert.equal(create.args[5], 'claude');
+  const execCall = calls.find((c) => c.args[0] === 'exec' && c.args.includes('claude'));
+  assert.ok(execCall.args.includes('-p') && execCall.args.includes('ENABLE_CLAUDEAI_MCP_SERVERS=false'));
+  assert.match(execCall.args.at(-4), /Your role file is CLAUDE\.md/);
+  const roleDir = join(run.dir, '..', '..', '..', '..', 'roles', 'tester-1');
+  assert.match(readFileSync(join(roleDir, 'CLAUDE.md'), 'utf8'), /^# Role: tester/m);
+  assert.ok(logs.some((l) => /same agent as the developer/.test(l)));
+  assert.equal((await h.readRun(run.slug)).roles['tester-1'].agent, 'claude');
+  await assert.rejects(h.startRole(run.slug, 'tester-1', { agent: 'gemini' }), { code: 'BAD_INPUT' });
+});
+
+test('an agent out of tokens is reported as limited, with the agent to switch to', async () => {
+  const sbx = (args, opts) => {
+    if (args[0] === 'ls') return { code: 0, stdout: 'SANDBOX AGENT\n', stderr: '' };
+    if (args[0] === 'exec' && args.includes('login')) return { code: 0, stdout: 'Logged in', stderr: '' };
+    if (args[0] === 'exec' && args.includes('codex')) {
+      opts.onLine?.('{"type":"error","message":"You\'ve hit your usage limit. Try again in 3 hours."}');
+      return { code: 1, stdout: '', stderr: '' };
+    }
+    if (args[0] === 'mcp' && args[1] === 'inspect') return { code: 1, stdout: '', stderr: '' };
+    return { code: 0, stdout: '', stderr: '' };
+  };
+  const { h } = await setup({ sbx });
+  const run = await signedRun(h);
+  const logs = [];
+  const r = await (await h.startRole(run.slug, 'tester-1', { onLog: (l) => logs.push(l) })).done;
+  assert.equal(r.limited, true);
+  assert.equal(r.agent, 'codex');
+  assert.ok(logs.some((l) => /codex is out of tokens.*--agent claude/.test(l)));
+});
+
+test('a Codex run leaves its usage too: turns added up, with its time and no price', async () => {
+  const sbx = (args, opts) => {
+    if (args[0] === 'ls') return { code: 0, stdout: 'SANDBOX AGENT\n', stderr: '' };
+    if (args[0] === 'exec' && args.includes('login')) return { code: 0, stdout: 'Logged in', stderr: '' };
+    if (args[0] === 'exec' && args.includes('codex')) {
+      opts.onLine?.('{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":80,"output_tokens":7}}');
+      opts.onLine?.('{"type":"turn.completed","usage":{"input_tokens":50,"cached_input_tokens":40,"output_tokens":3}}');
+      return { code: 0, stdout: '', stderr: '' };
+    }
+    if (args[0] === 'mcp' && args[1] === 'inspect') return { code: 1, stdout: '', stderr: '' };
+    return { code: 0, stdout: '', stderr: '' };
+  };
+  const { h } = await setup({ sbx });
+  const run = await signedRun(h);
+  const logs = [];
+  await (await h.startRole(run.slug, 'tester-1', { onLog: (l) => logs.push(l) })).done;
+  const file = join(run.dir.replace(/([\\/])story([\\/])/, '$1acceptance$2'), 'usage-tester-1.json');
+  const u = JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(u.agent, 'codex');
+  assert.deepEqual(u.usage, { input_tokens: 150, cached_input_tokens: 120, output_tokens: 10 });
+  assert.equal(u.num_turns, 2);
+  assert.equal(u.cost_usd, null);
+  assert.equal(typeof u.duration_ms, 'number');
+  assert.ok(logs.some((l) => /usage: codex, \d+ min, 10 output tokens, no price/.test(l)));
+});
+
+test('setRoleAgent switches a role from now on, and "default" puts it back', async () => {
+  const { h } = await setup({ sbx: fakeSbx(() => {}) });
+  assert.equal((await h.roleAgents()).roles['tester-1'].current, 'codex');
+  assert.equal((await h.setRoleAgent('tester-1', 'claude')).roles['tester-1'].current, 'claude');
+  assert.deepEqual((await h.loadSettings()).agents, { 'tester-1': 'claude' });
+  assert.equal((await h.setRoleAgent('tester-1', null)).roles['tester-1'].current, 'codex');
+  assert.deepEqual((await h.loadSettings()).agents, {});
+  await assert.rejects(h.setRoleAgent('tester-1', 'gemini'), { code: 'BAD_INPUT' });
+  await assert.rejects(h.saveSettings({ agents: { reviewer: 'gemini' } }), { code: 'BAD_INPUT' });
 });
 
 test('pathProblems keeps each role to its own paths', () => {
@@ -253,4 +438,354 @@ test('pathProblems keeps each role to its own paths', () => {
 test('sandboxPath maps a Windows path the way sbx mounts it', () => {
   assert.equal(sandboxPath({ platform: 'win32' }, 'C:\\Users\\Me\\SnowDev'), '/c/Users/Me/SnowDev');
   assert.equal(sandboxPath({ platform: 'linux' }, '/home/me/SnowDev'), '/home/me/SnowDev');
+});
+
+test('record-pr saves the diff, the reviewer then runs on the pr worktree, and post-review comments through gh', async () => {
+  let runDir;
+  const { h, calls, app, base } = await setup({ sbx: fakeSbx(() => {
+    writeFileSync(join(runDir, 'security.md'), '# Security review\n\n## Verdict\n\nsafe with fixes\n\n## This build\n');
+    writeFileSync(join(runDir, 'slop.md'), '# Slop\n\nVerdict: one should finding\n');
+    writeFileSync(join(runDir, 'review.md'), 'Verdict: changes requested, no criterion has a passing test\n\n## Findings\n');
+  }) });
+  const run = await signedRun(h);
+  const url = 'https://github.com/acme/app/pull/1';
+  await assert.rejects(h.startRole(run.slug, 'reviewer'), { code: 'NO_PR' });
+  await assert.rejects(h.runGate(run.slug), { code: 'NO_PR' });
+  await assert.rejects(h.recordPr(run.slug, { url }), { code: 'NO_BRANCH' });
+
+  // The person cuts the pr branch from dev (the acceptance merge is left out here) and opens the pull request.
+  const prTree = join(base, 'worktrees', run.slug, 'pr');
+  runDir = join(prTree, '.kiwi', 'runs', run.slug);
+  const baseBranch = (await realExec('git', ['-C', app, 'rev-parse', '--abbrev-ref', 'HEAD'])).stdout.trim();
+  await realExec('git', ['-C', app, 'worktree', 'add', '-b', `story/${run.slug}-pr`, prTree, `story/${run.slug}-dev`]);
+  mkdirSync(join(prTree, 'src', 'fluent'), { recursive: true });
+  writeFileSync(join(prTree, 'src', 'fluent', 'table.now.ts'), '// the table');
+  writeFileSync(join(prTree, 'package-lock.json'), '{}');
+  await assert.rejects(h.recordPr(run.slug, { url, base: baseBranch }), { code: 'DIRTY' });
+  await realExec('git', ['-C', prTree, 'add', '-A']);
+  await realExec('git', ['-C', prTree, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'build']);
+  await assert.rejects(h.recordPr(run.slug, { url: 'pull request one', base: baseBranch }), { code: 'BAD_INPUT' });
+
+  const pr = await h.recordPr(run.slug, { url, base: baseBranch });
+  assert.match(pr.commit, /^[0-9a-f]{40}$/);
+  assert.equal(pr.branch, `story/${run.slug}-pr`);
+  const diff = readFileSync(join(runDir, 'diff.patch'), 'utf8');
+  assert.match(diff, /src\/fluent\/table\.now\.ts/);
+  assert.doesNotMatch(diff, /package-lock\.json/, 'the lock file stays out of the diff the reviewer reads');
+  assert.equal((await h.readRun(run.slug)).pr.url, url);
+  await assert.rejects(h.runGate(run.slug), { code: 'NO_FILE' }, 'the gate waits for the reviewer');
+
+  const review = await (await h.startRole(run.slug, 'reviewer')).done;
+  assert.deepEqual(review.problems, []);
+  const create = calls.find((c) => c.args[0] === 'create' && c.args.includes('codex'));
+  assert.ok(create.args.some((a) => a.startsWith(prTree)), 'the reviewer sandbox mounts the pr worktree');
+  const committed = (await realExec('git', ['-C', prTree, 'show', '--stat', '--format=', 'HEAD'])).stdout;
+  assert.match(committed, /review\.md/);
+
+  const posted = await h.postReview(run.slug);
+  const gh = calls.find((c) => c.cmd === 'gh');
+  assert.deepEqual(gh.args.slice(0, 4), ['pr', 'comment', url, '--body']);
+  assert.match(posted.body, /Review: Verdict: changes requested/);
+  assert.match(posted.body, /Security: safe with fixes/);
+  assert.match(posted.body, /not an approval/);
+
+  // The gate runs check-run.mjs on the pr run folder. This one has no build.md, qa.md and so on, so it fails, writes
+  // the problems to gate.txt, commits it, and the run shows as gated, not done.
+  const gate = await h.runGate(run.slug);
+  assert.equal(gate.passed, false);
+  assert.ok(gate.problems.some((x) => /Missing build\.md/.test(x)));
+  const gateText = readFileSync(join(runDir, 'gate.txt'), 'utf8');
+  assert.match(gateText, /^FAIL\n/);
+  assert.match((await realExec('git', ['-C', prTree, 'show', '--stat', '--format=', 'HEAD'])).stdout, /gate\.txt/);
+  const after = await h.readRun(run.slug);
+  assert.equal(after.stage, 'gated');
+  assert.equal(after.gate.passed, false);
+});
+
+/** Commits everything in a worktree, as a role or a person would. */
+async function commitAll(tree, message) {
+  await realExec('git', ['-C', tree, 'add', '-A']);
+  await realExec('git', ['-C', tree, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', message]);
+}
+
+/** Writes a file in a worktree, making its folders. */
+function put(tree, path, text) {
+  mkdirSync(join(tree, ...path.split('/').slice(0, -1)), { recursive: true });
+  writeFileSync(join(tree, ...path.split('/')), text);
+}
+
+test('merge cuts -pr from dev, merges the acceptance tests in, builds on the host, and keeps conflicts for a person', async () => {
+  const { h, calls, base } = await setup();
+  const run = await signedRun(h);
+  const trees = Object.fromEntries(['dev', 'acceptance', 'pr'].map((t) => [t, join(base, 'worktrees', run.slug, t)]));
+  put(trees.dev, 'package.json', '{"name":"app"}');
+  put(trees.dev, 'src/fluent/table.now.ts', '// table');
+  await commitAll(trees.dev, 'developer');
+  put(trees.acceptance, 'src/fluent/acceptance/ac1.now.ts', '// AC1');
+  await commitAll(trees.acceptance, 'tester-1');
+
+  put(trees.dev, 'src/fluent/wip.now.ts', '// not committed');
+  await assert.rejects(h.mergeRun(run.slug), { code: 'DIRTY' });
+  await realExec('git', ['-C', trees.dev, 'clean', '-fq']);
+
+  const merged = await h.mergeRun(run.slug);
+  assert.equal(merged.built, true);
+  assert.equal(merged.tree, trees.pr);
+  assert.ok(existsSync(join(trees.pr, 'src', 'fluent', 'table.now.ts')) && existsSync(join(trees.pr, 'src', 'fluent', 'acceptance', 'ac1.now.ts')));
+  const builds = calls.filter((c) => c.cmd === process.execPath).map((c) => c.args.at(-1));
+  assert.deepEqual(builds, ['ci', 'build'], 'npm ci (no node_modules yet), then now-sdk build');
+  const stored = await h.readRun(run.slug);
+  assert.equal(stored.branches.pr, `story/${run.slug}-pr`);
+  assert.equal(stored.merges.length, 1);
+  assert.equal(stored.merges[0].commit, merged.commit);
+
+  // The build's ids conflict on every later merge; the merge keeps the installed ids and adds the incoming new ones.
+  put(trees.pr, 'src/fluent/generated/keys.ts', keysFile([['acc_suite', 'a1'], ['dev_test', 'd1']], []));
+  await commitAll(trees.pr, 'pr build');
+  put(trees.dev, 'src/fluent/generated/keys.ts', keysFile([['dev_test', 'd1'], ['dev_new', 'd2']], []));
+  await commitAll(trees.dev, 'developer fix');
+  mkdirSync(join(trees.pr, 'node_modules'), { recursive: true });
+  calls.length = 0;
+  const again = await h.mergeRun(run.slug);
+  const keys = readFileSync(join(trees.pr, 'src', 'fluent', 'generated', 'keys.ts'), 'utf8');
+  assert.ok(['a1', 'd1', 'd2'].every((id) => keys.includes(`id: '${id}'`)), 'the acceptance ids survive the merge');
+  assert.deepEqual(calls.filter((c) => c.cmd === process.execPath).map((c) => c.args.at(-1)), ['build'], 'dependencies in place: build only');
+  assert.equal((await h.readRun(run.slug)).merges.at(-1).commit, again.commit);
+
+  // Any other conflict is undone and left to a person.
+  put(trees.pr, 'src/fluent/table.now.ts', '// changed on pr');
+  await commitAll(trees.pr, 'hand edit on pr');
+  put(trees.dev, 'src/fluent/table.now.ts', '// changed on dev');
+  await commitAll(trees.dev, 'developer change');
+  await assert.rejects(h.mergeRun(run.slug), { code: 'MERGE_CONFLICT' });
+  assert.equal((await realExec('git', ['-C', trees.pr, 'status', '--porcelain'])).stdout.trim(), '', 'the failed merge leaves the pr worktree clean');
+});
+
+test('tester-2 proves only the installed merge, and the fix rounds hand its qa.md to the developer and tester-1', async () => {
+  let role = null;
+  let trees;
+  const { h, calls, base } = await setup({ sbx: fakeSbx(() => {
+    const run = (t) => join(trees[t], '.kiwi', 'runs', slug);
+    if (role === 'tester-2') writeFileSync(join(run('pr'), 'qa.md'), '# QA\n\n## Findings\n- Owner: developer. AC2 fails.\n- Owner: tester. AC1 reads the wrong field.\n');
+    if (role === 'developer') put(trees.dev, 'src/fluent/table.now.ts', `// fixed ${Date.now()}`);
+    if (role === 'tester-1') {
+      put(trees.acceptance, 'src/fluent/acceptance/ac1.now.ts', `// AC1 fixed ${Date.now()}`);
+      writeFileSync(join(run('acceptance'), 'tests.md'), '# Tests\n\n## Fix round 1\n- AC1: Fixed\n');
+    }
+  }) });
+  const run = await signedRun(h);
+  const slug = run.slug;
+  trees = Object.fromEntries(['dev', 'acceptance', 'pr'].map((t) => [t, join(base, 'worktrees', slug, t)]));
+  const start = async (r, opts = {}) => { role = r; return (await h.startRole(slug, r, opts)).done; };
+
+  await assert.rejects(h.startRole(slug, 'tester-2'), { code: 'NO_BRANCH' });
+  await assert.rejects(h.startRole(slug, 'developer', { round: 'fix' }), { code: 'NO_FILE' });
+  await assert.rejects(h.startRole(slug, 'tester-1', { round: 'test' }), { code: 'BAD_INPUT' });
+  // A decision taken after sign-off lives on the dev branch.
+  put(trees.dev, `.kiwi/runs/${slug}/decisions.md`, '# Decisions\n\n- D-17 Act on app records only.\n');
+  await commitAll(trees.dev, 'D-17');
+  const merged = await h.mergeRun(slug);
+
+  await assert.rejects(h.startRole(slug, 'tester-2'), { code: 'NOT_INSTALLED' });
+  await h.recordInstall(slug, { name: 'Nivetha', tree: 'dev' });
+  await assert.rejects(h.startRole(slug, 'tester-2'), { code: 'NOT_INSTALLED' }, 'a dev install is not an install of the merge');
+  const install = await h.recordInstall(slug, { name: 'Nivetha', tree: 'pr' });
+  assert.equal(install.tree, 'pr');
+  assert.equal(install.commit, merged.commit);
+  await assert.rejects(h.recordInstall(slug, { name: 'Nivetha', tree: 'story' }), { code: 'BAD_INPUT' });
+
+  calls.length = 0;
+  const qa = await start('tester-2');
+  assert.deepEqual(qa.problems, []);
+  const add = calls.find((c) => c.args[1] === 'add' && /kiwi-sn-tester/.test(c.args.join(' ')));
+  assert.ok(add.args.join(' ').includes(trees.pr), 'the tester server reads the pr worktree');
+  const create = calls.find((c) => c.args[0] === 'create');
+  assert.ok(create.args.some((a) => a.startsWith(trees.pr)), 'the tester-2 sandbox mounts the pr worktree');
+  const execCall = calls.find((c) => c.args[0] === 'exec' && c.args.includes('codex') && c.args.includes('--json'));
+  assert.match(execCall.args.at(-1), new RegExp(`phase 2: .*commit ${merged.commit.slice(0, 8)}`));
+  assert.match((await realExec('git', ['-C', trees.pr, 'show', '--stat', '--format=', 'HEAD'])).stdout, /qa\.md/);
+  assert.equal((await h.readRun(slug)).stage, 'testing');
+
+  // The dev test round still wants a dev install of dev's current commit; the pr install doesn't count.
+  put(trees.dev, 'src/fluent/other.now.ts', '// later');
+  await commitAll(trees.dev, 'later');
+  await assert.rejects(h.startRole(slug, 'developer', { round: 'test' }), { code: 'NOT_INSTALLED' });
+
+  calls.length = 0;
+  const dev = await start('developer', { round: 'fix' });
+  assert.deepEqual(dev.problems, []);
+  assert.ok(existsSync(join(trees.dev, '.kiwi', 'runs', slug, 'qa.md')), 'qa.md reaches the developer');
+  const devPrompt = calls.find((c) => c.args[0] === 'exec' && c.args.includes('claude')).args.at(-4);
+  assert.match(devPrompt, /fix round 1 of 2/);
+  assert.match(devPrompt, new RegExp(`proved the merged commit ${install.commit.slice(0, 8)}`), 'the round names the installed commit, not the qa.md commit');
+  assert.match(devPrompt, /Owner: developer/);
+  const devLog = (await realExec('git', ['-C', trees.dev, 'log', '--format=%s', '-3'])).stdout;
+  assert.match(devLog, /Findings from tester-2 for developer's fix round/);
+  assert.ok(existsSync(join(trees.dev, '.kiwi', 'runs', slug, 'usage-developer-fix1.json')));
+
+  const tester = await start('tester-1', { round: 'fix' });
+  assert.deepEqual(tester.problems, [], 'the handed-over qa.md and decisions.md are committed before tester-1 runs');
+  assert.match(readFileSync(join(trees.acceptance, '.kiwi', 'runs', slug, 'decisions.md'), 'utf8'), /D-17/);
+  assert.ok(existsSync(join(trees.acceptance, '.kiwi', 'runs', slug, 'qa.md')));
+
+  const stored = await h.readRun(slug);
+  assert.deepEqual(stored.fixRounds, { developer: 1, 'tester-1': 1 });
+  assert.ok(stored.roles['developer:fix1'] && stored.roles['tester-1:fix1']);
+
+  await start('developer', { round: 'fix' });
+  await assert.rejects(h.startRole(slug, 'developer', { round: 'fix' }), { code: 'ROUNDS_SPENT' });
+
+  // A person can allow one more round; it is recorded, and the prompt counts it.
+  await assert.rejects(h.allowRound(slug, { role: 'developer', name: ' ' }), { code: 'BAD_INPUT' });
+  await assert.rejects(h.allowRound(slug, { role: 'tester-2', name: 'Nivetha' }), { code: 'BAD_INPUT' });
+  await h.allowRound(slug, { role: 'developer', name: 'Nivetha' });
+  assert.deepEqual((await h.readRun(slug)).extraRounds.map((x) => [x.role, x.by]), [['developer', 'Nivetha']]);
+  calls.length = 0;
+  await start('developer', { round: 'fix' });
+  assert.match(calls.find((c) => c.args[0] === 'exec' && c.args.includes('claude')).args.at(-4), /fix round 3 of 3/);
+  await assert.rejects(h.startRole(slug, 'developer', { round: 'fix' }), { code: 'ROUNDS_SPENT' });
+
+  // After the rounds, merge again: both branches' fixes reach -pr.
+  const second = await h.mergeRun(slug);
+  assert.match(readFileSync(join(trees.pr, 'src', 'fluent', 'acceptance', 'ac1.now.ts'), 'utf8'), /AC1 fixed/);
+  assert.match(readFileSync(join(trees.pr, 'src', 'fluent', 'table.now.ts'), 'utf8'), /fixed/);
+  assert.notEqual(second.commit, merged.commit);
+});
+
+test('a Codex sandbox that is not signed in is refused before the agent runs, with the command to sign in', async () => {
+  const base = fakeSbx(() => {});
+  const { h, calls } = await setup({ sbx: (args, opts) => (args[0] === 'exec' && args.includes('login') ? { code: 1, stdout: 'Not logged in', stderr: '' } : base(args, opts)) });
+  const run = await signedRun(h);
+  await assert.rejects((await h.startRole(run.slug, 'tester-1')).done, (e) => e.code === 'NOT_SIGNED_IN' && /codex login --device-auth/.test(e.message));
+  assert.ok(!calls.some((c) => c.args[0] === 'exec' && c.args.includes('--json')), 'the agent never ran');
+});
+
+test('a keys.ts conflict keeps the installed ids and adds the incoming branch\'s new ones', async () => {
+  const { mergeKeys } = await import('../src/runs.mjs');
+  const ours = keysFile([['acc_suite', 'a1'], ['dev_test', 'd1']], [['incident', 'c1']]);
+  const theirs = keysFile([['dev_test', 'd1'], ['dev_new', 'd2']], [['incident', 'cX'], ['folder', 'c2']]);
+  const merged = mergeKeys(ours, theirs);
+  assert.ok(merged, 'both copies are in the shape now-sdk writes');
+  for (const id of ['a1', 'd1', 'd2', 'c1', 'c2']) assert.match(merged, new RegExp(`id: '${id}'`), `${id} is kept`);
+  assert.doesNotMatch(merged, /id: 'cX'/, 'a record both sides know keeps the installed id');
+  assert.equal(merged.match(/id: 'd1'/g).length, 1, 'no entry twice');
+  assert.equal(mergeKeys('not keys', theirs), null, 'an unknown shape is left to a person');
+});
+
+/** keys.ts in the shape now-sdk writes: explicit [key, id] pairs, composite [name, id] pairs. */
+function keysFile(explicit, composite) {
+  return [
+    "import '@servicenow/sdk/global'", '', 'declare global {', '    namespace Now {', '        namespace Internal {',
+    '            interface Keys extends KeysRegistry {', '                explicit: {',
+    ...explicit.flatMap(([k, id]) => [`                    ${k}: {`, "                        table: 'sys_atf_test'", `                        id: '${id}'`, '                    }']),
+    '                }', '                composite: [',
+    ...composite.flatMap(([t, id]) => ['                    {', "                        table: 'sys_documentation'", `                        id: '${id}'`, '                        key: {', `                            name: '${t}'`, '                        }', '                    },']),
+    '                ]', '            }', '        }', '    }', '}', ''].join('\n');
+}
+
+/** A signed-off run with a recorded pull request and a qa.md, ready for the reviewer or the verifier. */
+async function reviewedRun(h, app, base) {
+  const run = await signedRun(h);
+  const prTree = join(base, 'worktrees', run.slug, 'pr');
+  const runDir = join(prTree, '.kiwi', 'runs', run.slug);
+  const baseBranch = (await realExec('git', ['-C', app, 'rev-parse', '--abbrev-ref', 'HEAD'])).stdout.trim();
+  await realExec('git', ['-C', app, 'worktree', 'add', '-b', `story/${run.slug}-pr`, prTree, `story/${run.slug}-dev`]);
+  mkdirSync(join(prTree, 'src', 'fluent', 'acceptance'), { recursive: true });
+  writeFileSync(join(prTree, 'src', 'fluent', 'acceptance', 'ac1.now.ts'), '// AC1 test');
+  await realExec('git', ['-C', prTree, 'add', '-A']);
+  await realExec('git', ['-C', prTree, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'build']);
+  await h.recordPr(run.slug, { url: 'https://github.com/acme/app/pull/1', base: baseBranch });
+  return { run, prTree, runDir };
+}
+
+/** An sbx fake for shell-sandbox agents: agy starts uninstalled and signed out until `state` says otherwise. */
+function shellSbx(state, writeFiles) {
+  const base = fakeSbx(writeFiles);
+  return (args, opts) => {
+    if (args[0] === 'policy') { state.allowed.push(args.at(-1)); return { code: 0, stdout: '', stderr: '' }; }
+    if (args[0] !== 'exec') return base(args, opts);
+    const cmd = args.slice(2).join(' ');
+    if (cmd.startsWith('test -x')) return { code: state.installed[cmd.split('/').pop()] ? 0 : 1, stdout: '', stderr: '' };
+    if (cmd.includes('agy-install.sh')) { state.installed.agy = true; return { code: 0, stdout: '', stderr: '' }; }
+    if (cmd.includes('mcp_config.json')) { state.mcp = cmd; return { code: 0, stdout: '', stderr: '' }; }
+    if (/agy models$/.test(cmd)) return state.signedIn ? { code: 0, stdout: 'gemini-4-neon-high\tGemini 4 Neon (High)\n', stderr: '' } : { code: 1, stdout: '', stderr: 'authentication required' };
+    if (args.some((a) => /\/(agy|muse)$/.test(a))) {
+      writeFiles();
+      state.ran = args;
+      opts.onLine?.('{"event":"init","conversation_id":"c1"}');
+      opts.onLine?.('{"event":"result","result":{"status":"SUCCESS","response":"done","duration_seconds":90,"num_turns":4,"usage":{"input_tokens":1200,"output_tokens":340,"thinking_tokens":50,"cache_read_tokens":800,"total_tokens":1540}}}');
+      return { code: 0, stdout: '', stderr: '' };
+    }
+    return base(args, opts);
+  };
+}
+
+test('the verifier runs on agy: installs it for its own sandbox, needs a sign-in, reaches the MCP gateway and records usage', async () => {
+  let runDir;
+  const state = { installed: {}, allowed: [], signedIn: false };
+  const { h, calls, app, base } = await setup({ sbx: shellSbx(state, () => writeFileSync(join(runDir, 'verify.md'), '# Verification\n\nVerdict: 1 of 1 passing tests prove their criterion\n')) });
+  const ready = await reviewedRun(h, app, base);
+  runDir = ready.runDir;
+  await assert.rejects(h.startRole(ready.run.slug, 'verifier'), { code: 'NO_FILE' }, 'no qa.md yet');
+  writeFileSync(join(runDir, 'qa.md'), '# QA\n\n## ATF\n- AC1 passed\n');
+  await realExec('git', ['-C', ready.prTree, 'add', '-A']);
+  await realExec('git', ['-C', ready.prTree, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'qa']);
+
+  await assert.rejects((await h.startRole(ready.run.slug, 'verifier')).done,
+    (e) => e.code === 'NOT_SIGNED_IN' && /Google OAuth/.test(e.message));
+  const create = calls.find((c) => c.args[0] === 'create');
+  assert.ok(create.args.includes('shell'), 'agy runs in a plain shell sandbox');
+  assert.ok(create.args.includes('kiwi-sn-readonly'));
+  assert.ok(state.installed.agy, 'the harness installed agy');
+  assert.deepEqual(state.allowed, ['antigravity.google:443', 'antigravity-cli-auto-updater-974169037036.us-central1.run.app:443']);
+  assert.ok(calls.filter((c) => c.args[0] === 'policy').every((c) => c.args.includes('--sandbox')), 'hosts are allowed for that sandbox only');
+  assert.match(state.mcp, /MCP_GATEWAY_URL/);
+  assert.equal(state.ran, undefined, 'the agent never ran signed out');
+
+  state.signedIn = true;
+  const logs = [];
+  const result = await (await h.startRole(ready.run.slug, 'verifier', { onLog: (l) => logs.push(l) })).done;
+  assert.equal(result.code, 0);
+  assert.equal(result.agent, 'agy');
+  assert.deepEqual(result.problems, []);
+  assert.equal(calls.filter((c) => c.args.some((a) => a.includes('agy-install.sh'))).length, 1, 'installed once');
+  assert.ok(state.ran.includes('--model') && state.ran.includes('gemini-4-neon-high'));
+  assert.ok(state.ran.includes('--dangerously-skip-permissions'));
+  const usage = JSON.parse(readFileSync(join(runDir, 'usage-verifier.json'), 'utf8'));
+  assert.equal(usage.agent, 'agy');
+  assert.equal(usage.model, 'gemini-4-neon-high');
+  assert.equal(usage.usage.output_tokens, 340);
+  assert.equal(usage.duration_ms, 90000);
+  assert.equal(usage.cost_usd, null);
+  assert.ok(logs.some((l) => /usage: agy, 2 min, 340 output tokens, no price/.test(l)));
+  assert.match((await realExec('git', ['-C', ready.prTree, 'show', '--stat', '--format=', 'HEAD'])).stdout, /verify\.md/);
+  assert.equal(pathProblems('verifier', 's', ['.kiwi/runs/s/review.md']).length, 1, 'the verifier writes only verify.md');
+});
+
+test('the verifier switches to muse, which a person installs: refused until it is there, then run without the ServiceNow server', async () => {
+  let runDir;
+  const state = { installed: {}, allowed: [], signedIn: true };
+  const { h, app, base } = await setup({ sbx: shellSbx(state, () => writeFileSync(join(runDir, 'verify.md'), 'Verdict: 0 of 1 passing tests prove their criterion\n')) });
+  const ready = await reviewedRun(h, app, base);
+  runDir = ready.runDir;
+  writeFileSync(join(runDir, 'qa.md'), '# QA\n\n## ATF\n- AC1 passed\n');
+  await realExec('git', ['-C', ready.prTree, 'add', '-A']);
+  await realExec('git', ['-C', ready.prTree, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'qa']);
+
+  const about = (await h.setRoleAgent('verifier', 'muse'));
+  assert.equal(about.roles.verifier.current, 'muse');
+  assert.equal(about.about.muse.proven, false);
+  assert.equal(about.about.agy.label, 'Gemini 4 Neon (Antigravity CLI)');
+  await assert.rejects((await h.startRole(ready.run.slug, 'verifier')).done, (e) => e.code === 'NOT_SET_UP' && /muse-wonder-1\.0/.test(e.message));
+  assert.deepEqual(state.allowed, [], 'the harness never opens the network for muse');
+
+  state.installed.muse = true;
+  const logs = [];
+  const result = await (await h.startRole(ready.run.slug, 'verifier', { onLog: (l) => logs.push(l) })).done;
+  assert.equal(result.agent, 'muse');
+  assert.ok(state.ran.includes('exec') && state.ran.includes('--json'));
+  assert.ok(logs.some((l) => /muse is not connected to the ServiceNow server/.test(l)));
+  assert.ok(logs.some((l) => /not been run end to end/.test(l)));
+  // Back to Neon from now on.
+  assert.equal((await h.setRoleAgent('verifier', null)).roles.verifier.current, 'agy');
 });

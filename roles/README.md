@@ -26,6 +26,7 @@ approval hook needs a person. Roles read kiwistack's skills and briefs by path, 
 | Developer | `developer` | Claude Code | `plugins/kiwistack/skills/fluent-sdk/SKILL.md`, kiwi-designer and kiwi-builder for pages | `bench` | none | `build.md`, `fixes.md`, and the app source |
 | Tester | `tester` | Codex | `plugins/kiwistack/agents/kiwi-qa.md` | `tester` | none | acceptance ATF tests, `tests.md`, `qa.md` |
 | Reviewer | `reviewer` | Codex | kiwi-reviewer, kiwi-security, kiwi-slop-checker | `readonly` | none | `review.md`, `security.md`, `slop.md` |
+| Verifier | `verifier` | Gemini 4 Neon (`agy`), or Muse Wonder (`muse`) | `roles/verifier/AGENTS.md`, findings.md | `readonly` | none | `verify.md`, advisory: not part of the gate |
 
 The crawler and requirements roles together are the "requirements gatherer". They are two sandboxes because the
 crawler reads untrusted pages: it must not share a sandbox with anything that can see the instance, the app repo or
@@ -79,9 +80,18 @@ Firecrawl is registered the same way, as a server named `firecrawl`, for the cra
 | --- | --- | --- | --- | --- |
 | Crawler | none: only a folder holding `crawl-brief.md` | read-only, for its brief | none | the model API, and Firecrawl through the host |
 | Requirements | its own worktree, read-write | read-only | `kiwi-sn-readonly` | none |
-| Developer | its own worktree, read-write | read-only | `kiwi-sn-bench`, plus `now-sdk auth` as a bench-only dev user | npm registry |
+| Developer | its own worktree, read-write | read-only | `kiwi-sn-bench`, plus a now-sdk login from the instance's `sdk` block in `~/.kiwistack/config.json` (best an OAuth client credentials client, which needs no MFA); without one it builds only | npm registry |
 | Tester | its own worktree, read-write; in phase 1 it holds no build | read-only | `kiwi-sn-tester` | npm registry |
 | Reviewer | its own worktree, read-only except the run folder | read-only | `kiwi-sn-readonly` | none |
+| Verifier | the pr worktree, read-only except `verify.md` | read-only | `kiwi-sn-readonly`, through the sandbox's MCP gateway | for `agy`, Google's installer and download server, allowed for that sandbox only |
+
+**Gemini and Muse.** `agy` (Google's Antigravity CLI, Gemini 4 Neon) and `muse` (Meta's Muse Code CLI, Muse Wonder)
+are not sbx built-in agents, so their sandboxes are plain shells. The harness installs `agy` itself with Google's
+script, which checks the build's checksum, and writes `~/.gemini/config/mcp_config.json` pointing at the sandbox's MCP
+gateway. A person signs in once per sandbox with `sbx exec -it <sandbox> /home/agent/.local/bin/agy` and a Google
+account. The harness doesn't install `muse`: its install site and headless flags are unconfirmed, so a person installs
+it, signs in and picks `muse-wonder-1.0` with `/model`, and it gets no ServiceNow server until its MCP config is known.
+Pick either with `start <slug> verifier --agent muse` once, or `agents verifier muse` from now on.
 
 **Model sign-in.** For now the Claude sandboxes use a person's Claude subscription: run `/login` in the sandbox and
 choose the Claude account, not the Console. `sbx` keeps the session token on the host, never in the sandbox. Don't
@@ -105,8 +115,9 @@ and mounts only that one:
 | Sign-off | The harness commits the run folder, with the signed `acceptance.md`, on `story/<slug>`. That commit is the base. | |
 | In parallel | `story/<slug>-dev`, from the base | Developer |
 | In parallel | `story/<slug>-acceptance`, from the base | Tester, phase 1 |
-| Merge | The harness merges `-acceptance` into `-dev` and opens the pull request from `-dev`. | |
-| After the merge | `story/<slug>-dev` | Tester phase 2, then reviewer, then each developer fix round, one at a time |
+| Merge | `story/<slug>-pr`: the harness cuts it from `-dev` and merges `-acceptance` in (`merge`), builds it on the host and commits the build's ids. The pull request is opened from `-pr`. After a fix round it merges both branches in again. | |
+| After the merge | `story/<slug>-pr`, once the person has installed it and recorded the install (`record-install --tree pr`) | Tester phase 2, then reviewer |
+| Fix rounds | `story/<slug>-dev` and `story/<slug>-acceptance`, each with tester-2's `qa.md` committed into its run folder first | Developer fix round and tester-1 fix round, then merge again |
 
 So the tester can't read the build in phase 1: the developer's code is on another branch, in a worktree its
 sandbox doesn't have. Both branches carry their own copy of the run folder, but each role writes different files in
@@ -152,12 +163,17 @@ flowchart TD
 3. **Developer** and **tester phase 1** run in parallel, each in its own worktree on its own branch. The developer
    builds to `acceptance.md`; the tester writes acceptance ATF tests from `acceptance.md` into
    `src/fluent/acceptance/`. It can't read the build, because the build isn't in its worktree.
-4. **Harness** merges the tester's branch into the developer's branch, runs `now-sdk build` and `now-sdk install` to dev
-   in the developer sandbox, and opens the pull request. CI runs build, install to test, ATF and Instance Scan.
-5. **Tester phase 2** runs the suites, checks the counts and the capture audit, and writes `qa.md`.
+4. **Harness** merges the developer's and the tester's branches into `-pr` and runs `now-sdk build` on the host
+   (`merge`). A person installs the pr worktree and records it (`record-install --tree pr`). Later: open the pull
+   request, and CI runs build, install to test, ATF and Instance Scan. CI isn't built yet.
+5. **Tester phase 2** runs the suites on the installed merge, checks the counts and the capture audit, and writes
+   `qa.md`. Each finding names its owner: `developer` (the build is wrong), `tester` (the test is wrong) or `person`
+   (an admin step on the instance).
 6. **Reviewer** writes `review.md`, `security.md` and `slop.md`. The harness posts their verdicts on the pull request.
-7. **Developer fix round** if CI is red or a `must` finding stands: the developer triages every finding into `fixes.md`
-   and fixes. Back to step 4. Two fix rounds at most, then a person takes over.
+7. **Fix rounds** if CI is red or a `must` finding stands: the developer (`start <slug> developer --round fix`) triages
+   every finding into `fixes.md` and fixes its own; tester-1 (`start <slug> tester-1 --round fix`) fixes or disputes
+   the findings against its tests. They can run at the same time: different branches and servers. Back to step 4.
+   Two fix rounds each at most, then a person takes over.
 8. **Harness** runs `node plugins/kiwistack/scripts/check-run.mjs .kiwi/runs/<story>`. The run isn't done until it passes.
 
 ## Where kiwi-team's coordinator steps went

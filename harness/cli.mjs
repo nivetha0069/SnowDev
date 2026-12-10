@@ -17,8 +17,27 @@ const USAGE = `Usage: node harness/cli.mjs <command>
   check-brief <slug> --name "<name>"     Record that a person checked the crawl brief.
   acceptance <slug>                      The acceptance criteria and whether they are signed off.
   sign-off <slug> --name "<name>"        Sign off acceptance.md and cut the -dev and -acceptance branches.
-  start <slug> <role>                    Run a role in its sandbox: crawler, requirements, developer, tester-1,
-                                         tester-2 or reviewer.
+  start <slug> <role> [--agent claude|codex|agy|muse] [--round test|fix]
+                                         Run a role in its sandbox: crawler, requirements, developer, tester-1,
+                                         tester-2, reviewer or verifier. --agent runs it on another agent this
+                                         once: agy is Gemini 4 Neon, muse is Muse Wonder.
+                                         Rounds: developer test (after a dev install) or fix, tester-1 fix; a fix
+                                         round works from tester-2's qa.md.
+  agents [<role> <claude|codex|agy|muse|default>]
+                                         Show which agent each role runs on, or switch one from now on (for
+                                         example when Codex is out of tokens, or the verifier to muse).
+  merge <slug>                           Merge the -dev and -acceptance branches into -pr, build it on the host,
+                                         and commit the build's ids. Install the pr worktree after it.
+  record-install <slug> --name "<name>" [--tree dev|pr]
+                                         Record that you installed a worktree's current commit: dev (before the
+                                         developer's test round, the default) or pr (before tester-2).
+  allow-round <slug> <developer|tester-1> --name "<name>"
+                                         Give a role one fix round past the limit of 2, for this run only.
+  record-pr <slug> --url <url> [--base <branch>]
+                                         Record the pull request opened from the pr worktree, and save its diff
+                                         for the reviewer.
+  post-review <slug>                     Post the reviewer's verdicts on the recorded pull request.
+  gate <slug>                            Run the proof gate on the reviewed pull request and write gate.txt.
 `;
 
 function flags(argv) {
@@ -80,10 +99,49 @@ async function main(argv) {
       return 0;
     }
     case 'start': {
-      const { done, stop } = await h.startRole(a, b, { onLog: (l) => console.log(l) });
+      const { done, stop } = await h.startRole(a, b, { onLog: (l) => console.log(l), ...(f.agent ? { agent: f.agent } : {}), ...(f.round ? { round: f.round } : {}) });
       process.on('SIGINT', () => { console.log('Stopping...'); stop(); });
       const r = await done;
       return r.code === 0 && !r.problems.length ? 0 : 1;
+    }
+    case 'agents': {
+      const all = a ? await h.setRoleAgent(a, b === 'default' ? null : b) : await h.roleAgents();
+      for (const [role, x] of Object.entries(all.roles)) console.log(`${role.padEnd(13)} ${x.current}${x.current !== x.default ? `  (default ${x.default})` : ''}`);
+      return 0;
+    }
+    case 'record-install': {
+      const r = await h.recordInstall(a, { name: f.name || (await h.loadSettings()).signer, ...(f.tree ? { tree: f.tree } : {}) });
+      console.log(`Recorded the install of ${r.tree} at ${r.commit.slice(0, 8)} by ${r.by}. Next: start ${a} ${r.tree === 'pr' ? 'tester-2' : 'developer --round test'}.`);
+      return 0;
+    }
+    case 'allow-round': {
+      const r = await h.allowRound(a, { role: b, name: f.name || (await h.loadSettings()).signer });
+      const run = await h.readRun(a);
+      const allowed = run.extraRounds.filter((x) => x.role === b).length;
+      console.log(`${r.by} allowed ${b} one more fix round (${allowed} past the limit in this run). Next: start ${a} ${b} --round fix.`);
+      return 0;
+    }
+    case 'merge': {
+      const r = await h.mergeRun(a, { onLog: (l) => console.log(l) });
+      const settings = await h.loadSettings();
+      console.log(`Merged dev ${r.dev.slice(0, 8)} and acceptance ${r.acceptance.slice(0, 8)} at ${r.commit.slice(0, 8)}${r.built ? ', built' : ''}.`);
+      console.log(`Next: in ${r.tree} run now-sdk install${settings.sdkAlias ? ` --auth ${settings.sdkAlias}` : ''}, then record-install ${a} --tree pr, then start ${a} tester-2.`);
+      return 0;
+    }
+    case 'record-pr': {
+      const r = await h.recordPr(a, { url: f.url, ...(f.base ? { base: f.base } : {}) });
+      console.log(`Recorded ${r.url} at ${r.commit.slice(0, 8)} on ${r.branch}. Next: start ${a} reviewer.`);
+      return 0;
+    }
+    case 'post-review': {
+      const r = await h.postReview(a);
+      console.log(`Posted on ${r.url}:\n${r.body}`);
+      return 0;
+    }
+    case 'gate': {
+      const r = await h.runGate(a);
+      console.log(r.passed ? `Proof gate passed on ${r.commit.slice(0, 8)}. The run is done.` : `Proof gate failed on ${r.commit.slice(0, 8)}: ${r.problems.length} problem(s).\n- ${r.problems.join('\n- ')}`);
+      return r.passed ? 0 : 1;
     }
     default:
       console.log(USAGE);

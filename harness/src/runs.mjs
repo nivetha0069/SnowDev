@@ -4,12 +4,15 @@
 //   <slug>/run.json                     what the harness knows about the run
 //   <slug>/story/                       worktree of branch story/<slug>; the run folder is .kiwi/runs/<slug>/ in it
 //   <slug>/dev/, <slug>/acceptance/     worktrees of story/<slug>-dev and story/<slug>-acceptance, after sign-off
+//   <slug>/pr/                          worktree of story/<slug>-pr: the dev branch with the acceptance branch merged in,
+//                                       which is what the pull request holds
 //   <slug>/roles/<role>/                each role's working folder: its instruction file and settings
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { HarnessError, git, gitOrThrow, loadSettings, today, utcStamp } from './base.mjs';
+import { checkRun } from '../../plugins/kiwistack/scripts/check-run.mjs';
 
-export const WORKTREES = ['story', 'dev', 'acceptance'];
+export const WORKTREES = ['story', 'dev', 'acceptance', 'pr'];
 
 export function slugify(text) {
   const s = String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
@@ -89,7 +92,14 @@ record values the harness missed, and puts their name and the date on "Checked b
 `;
 }
 
-export async function createRun(ctx, { story, title, crawl = true } = {}) {
+export async function createRun(ctx, { story, title, crawl = true, scope = null } = {}) {
+  // A scope document (a BRD, runbook or statement of work) can stand in for the story. Its text is saved as scope.md;
+  // the requirements role splits it into stories. The crawl stays off: a scope document names the client.
+  if (scope) {
+    if (!scope.text || !String(scope.text).trim()) throw new HarnessError('BAD_INPUT', 'The scope document is empty.');
+    if (!story || !String(story).trim()) story = `Build what the scope document ${scope.name || 'scope.md'} describes.`;
+    crawl = false;
+  }
   if (!story || !String(story).trim()) throw new HarnessError('BAD_INPUT', 'The story is empty.');
   const settings = loadSettings(ctx);
   if (!settings.appRepo || !existsSync(settings.appRepo)) throw new HarnessError('NO_APP_REPO', 'Choose the app repository in the settings first.');
@@ -119,10 +129,11 @@ Written by the requirements role in recon.md and acceptance.md.
 
 Started (UTC): ${utcStamp(now)}
 `);
+  if (scope) write('scope.md', `${String(scope.text).trim()}\n`);
   if (crawl) write('crawl-brief.md', crawlBrief(ctx, { title: name, story: String(story), slug }));
-  else write('decisions.md', `# Decisions\n\nCrawl: skipped (the person who started the run turned the crawl off)\n`);
+  else write('decisions.md', `# Decisions\n\nCrawl: skipped (${scope ? 'the run works from a scope document, which names the client' : 'the person who started the run turned the crawl off'})\n`);
 
-  const meta = { slug, title: name, created: now.toISOString(), crawl: Boolean(crawl), branches: { story: branch }, roles: {} };
+  const meta = { slug, title: name, created: now.toISOString(), crawl: Boolean(crawl), branches: { story: branch }, roles: {}, ...(scope ? { scope: { name: scope.name || 'scope.md' } } : {}) };
   writeMeta(ctx, slug, meta);
   await commitRunFolder(ctx, slug, 'story', `Start run ${slug}`);
   return readRun(ctx, slug);
@@ -167,14 +178,14 @@ export function readRun(ctx, slug) {
   const p = runPaths(ctx, slug);
   const files = {};
   // A file can exist on several branches; the one furthest along the flow wins: story, then acceptance, then dev.
-  for (const tree of ['story', 'acceptance', 'dev']) {
+  for (const tree of ['story', 'acceptance', 'dev', 'pr']) {
     for (const [f, info] of Object.entries(filesIn(p.runDir(tree)))) files[f] = { ...info, where: tree };
   }
   if (files['gate.txt']) files['gate.txt'].text = readFileSync(join(p.runDir(files['gate.txt'].where), 'gate.txt'), 'utf8');
   const acc = files['acceptance.md'] ? readFileSync(join(p.runDir(files['acceptance.md'].where), 'acceptance.md'), 'utf8') : '';
   const stage = stageOf(files, acc);
   if (files['gate.txt']) delete files['gate.txt'].text;
-  return { slug, dir: p.runDir('story'), title: meta.title, created: meta.created, crawl: meta.crawl, stage, branches: meta.branches, roles: meta.roles || {}, files };
+  return { slug, dir: p.runDir('story'), title: meta.title, created: meta.created, crawl: meta.crawl, stage, branches: meta.branches, roles: meta.roles || {}, installs: meta.installs || [], merges: meta.merges || [], fixRounds: meta.fixRounds || {}, extraRounds: meta.extraRounds || [], pr: meta.pr || null, gate: meta.gate || null, scope: meta.scope || null, files };
 }
 
 export function listRuns(ctx) {
@@ -191,6 +202,322 @@ export function readRunFile(ctx, slug, name) {
   const f = run.files[name];
   if (!f || /[\\/]/.test(name)) throw new HarnessError('NO_FILE', `${slug} has no ${name}.`);
   return readFileSync(join(runPaths(ctx, slug).runDir(f.where), name), 'utf8');
+}
+
+/** Paths changed in a worktree, leaving out dependencies and build output. */
+export async function changedFiles(ctx, wt, { ignored = false } = {}) {
+  const args = ['status', '--porcelain', '--untracked-files=all', ...(ignored ? ['--ignored=matching'] : [])];
+  const r = await git(ctx, wt, args);
+  return r.stdout.split(/\r?\n/).filter(Boolean)
+    .map((l) => l.slice(3).replace(/^"|"$/g, '').split(' -> ').pop())
+    .filter((f) => !/(^|\/)(node_modules|dist|target|\.now)\//.test(f) && !/^usage-/.test(f.split('/').pop()));
+}
+
+/** The dev worktree's current commit. */
+export async function devCommit(ctx, slug) {
+  return treeCommit(ctx, slug, 'dev');
+}
+
+/** A worktree's current commit: dev (the developer's branch) or pr (the merged branch). */
+export async function treeCommit(ctx, slug, tree) {
+  const wt = runPaths(ctx, slug).tree(tree);
+  if (!existsSync(wt)) {
+    throw new HarnessError('NO_BRANCH', tree === 'pr' ? `The pr worktree is missing: merge first (node harness/cli.mjs merge ${slug}).` : `The ${tree} worktree is missing; sign-off creates it.`);
+  }
+  return (await gitOrThrow(ctx, wt, ['rev-parse', 'HEAD'], `Reading the ${tree} commit`)).trim();
+}
+
+/** The last recorded install of one worktree. Installs recorded before worktrees were named are dev installs. */
+export function lastInstall(installs, tree) {
+  return (installs || []).filter((i) => (i.tree || 'dev') === tree).at(-1) || null;
+}
+
+const listed = (files) => `${files.slice(0, 5).join(', ')}${files.length > 5 ? ', ...' : ''}`;
+
+/**
+ * Records that a person installed a worktree on the instance (now-sdk install there, with their own login): the
+ * developer's (tree "dev", before its test round) or the merged one (tree "pr", before tester-2). Refused while the
+ * worktree has uncommitted changes: what is on the instance must match a commit.
+ */
+export async function recordInstall(ctx, slug, { name, tree = 'dev' } = {}) {
+  if (!name || !name.trim()) throw new HarnessError('BAD_INPUT', 'Say who installed it.');
+  if (!['dev', 'pr'].includes(tree)) throw new HarnessError('BAD_INPUT', 'An install is of the dev worktree or the pr worktree.');
+  const commit = await treeCommit(ctx, slug, tree);
+  const dirty = await changedFiles(ctx, runPaths(ctx, slug).tree(tree));
+  if (dirty.length) {
+    throw new HarnessError('DIRTY', `The ${tree} worktree has uncommitted changes (${listed(dirty)}), so an install of it matches no commit. Commit or discard them, install again, then record it.`);
+  }
+  const entry = { commit, tree, by: name.trim(), at: ctx.now().toISOString() };
+  updateMeta(ctx, slug, (m) => { m.installs = [...(m.installs || []), entry]; });
+  return entry;
+}
+
+/** Fix rounds a role may have in this run: MAX_FIX_ROUNDS, plus one for each extra round a person allowed. */
+export function fixRoundLimit(run, role, max) {
+  return max + (run.extraRounds || []).filter((x) => x.role === role).length;
+}
+
+/**
+ * Records that a person gives a role one more fix round than the limit, for this run only. Each call allows one round,
+ * and the run keeps who allowed it and when.
+ */
+export async function allowRound(ctx, slug, { role, name } = {}) {
+  if (!name || !name.trim()) throw new HarnessError('BAD_INPUT', 'Say who allows the extra round.');
+  if (!['developer', 'tester-1'].includes(role)) throw new HarnessError('BAD_INPUT', 'Only the developer and tester-1 have fix rounds.');
+  readMeta(ctx, slug);
+  const entry = { role, by: name.trim(), at: ctx.now().toISOString() };
+  updateMeta(ctx, slug, (m) => { m.extraRounds = [...(m.extraRounds || []), entry]; });
+  return entry;
+}
+
+// ---- merge ---------------------------------------------------------------------------------------------------------
+
+/** Files the build writes, which a merge may take from the incoming branch and the build after it rewrites. */
+const regenerated = (f) => f.startsWith('src/fluent/generated/') || f === 'package-lock.json';
+
+const KEYS = 'src/fluent/generated/keys.ts';
+
+/**
+ * Splits keys.ts into its two sections' entries, each as its lines and an identity: an explicit entry by its key, a
+ * composite one by its table and key fields. Returns null when the file isn't in the shape now-sdk writes.
+ */
+function keyEntries(text) {
+  const lines = text.split(/\r?\n/);
+  const sections = {};
+  let section = null, start = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^ {16}explicit: \{$/.test(l)) { section = { name: 'explicit', open: i, entries: [] }; continue; }
+    if (/^ {16}composite: \[$/.test(l)) { section = { name: 'composite', open: i, entries: [] }; continue; }
+    if (!section) continue;
+    if (/^ {16}[}\]],?$/.test(l)) { section.close = i; sections[section.name] = section; section = null; continue; }
+    if (start < 0 && /^ {20}(\S+: )?\{$/.test(l)) { start = i; continue; }
+    if (start >= 0 && /^ {20}\},?$/.test(l)) {
+      const body = lines.slice(start, i + 1);
+      const id = section.name === 'explicit'
+        ? body[0].trim().replace(/: \{$/, '').replace(/^'|'$/g, '')
+        : body.filter((x) => !/^\s*id: /.test(x)).map((x) => x.trim()).join(' ');
+      section.entries.push({ id, lines: body.map((x, k) => (k === body.length - 1 ? x.replace(/\}$/, '},') : x)) });
+      start = -1;
+    }
+  }
+  return sections.explicit && sections.composite ? { lines, sections } : null;
+}
+
+/**
+ * Merges two copies of keys.ts. Every record keeps the id the merged branch (ours) already has, because that one is
+ * installed; records only the incoming branch knows are added with its ids. Taking either side whole would drop the
+ * other's ids, and the build would then give those records new ones: a second copy of each on the next install.
+ */
+export function mergeKeys(ours, theirs) {
+  const a = keyEntries(ours), b = keyEntries(theirs);
+  if (!a || !b) return null;
+  const out = [...a.lines];
+  // The later section first, so the earlier one's line numbers still hold.
+  for (const name of ['composite', 'explicit']) {
+    const have = new Set(a.sections[name].entries.map((e) => e.id));
+    const extra = b.sections[name].entries.filter((e) => !have.has(e.id)).flatMap((e) => e.lines);
+    out.splice(a.sections[name].close, 0, ...extra);
+  }
+  return out.join('\n');
+}
+
+/**
+ * Merges one branch into a worktree. A conflict in keys.ts is merged entry by entry; one only in other regenerated
+ * files takes the incoming side, which the build rewrites; any other conflict aborts.
+ */
+async function mergeBranch(ctx, wt, branch, onLog) {
+  onLog(`> merging ${branch}`);
+  const r = await git(ctx, wt, ['merge', '--no-ff', '--no-edit', '-m', `Merge ${branch}`, branch]);
+  if (r.code === 0) return;
+  const conflicted = (await git(ctx, wt, ['diff', '--name-only', '--diff-filter=U'])).stdout.split(/\r?\n/).filter(Boolean);
+  if (conflicted.length && conflicted.every(regenerated)) {
+    for (const f of conflicted) {
+      if (f === KEYS) {
+        const ours = await gitOrThrow(ctx, wt, ['show', `:2:${f}`], `Reading ${f} on this side`);
+        const theirs = await gitOrThrow(ctx, wt, ['show', `:3:${f}`], `Reading ${f} from ${branch}`);
+        const merged = mergeKeys(ours, theirs);
+        if (merged === null) {
+          await git(ctx, wt, ['merge', '--abort']);
+          throw new HarnessError('MERGE_CONFLICT', `Merging ${branch} conflicts in ${f}, which isn't in the shape now-sdk writes. The merge was undone: a person resolves it in ${wt}.`);
+        }
+        writeFileSync(join(wt, f), merged);
+        onLog(`> merged ${f} entry by entry: installed ids kept, ${branch}'s new ones added`);
+      } else {
+        await gitOrThrow(ctx, wt, ['checkout', '--theirs', '--', f], `Taking ${f} from ${branch}`);
+        onLog(`> took ${f} from ${branch}; the build rewrites it`);
+      }
+      await gitOrThrow(ctx, wt, ['add', '--', f], `Staging ${f}`);
+    }
+    await gitOrThrow(ctx, wt, ['commit', '--no-edit'], `Finishing the merge of ${branch}`);
+    return;
+  }
+  await git(ctx, wt, ['merge', '--abort']);
+  throw new HarnessError('MERGE_CONFLICT', conflicted.length
+    ? `Merging ${branch} conflicts in ${listed(conflicted)}. The merge was undone: a person resolves it in ${wt}.`
+    : `Merging ${branch} failed: ${(r.stderr || r.stdout).trim()}`);
+}
+
+/** npm's own script, run with this node: no shell, so the .cmd shims on Windows don't matter. */
+function npmCli() {
+  const dir = dirname(process.execPath);
+  return [join(dir, 'node_modules', 'npm', 'bin', 'npm-cli.js'), join(dir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js')].find(existsSync) || null;
+}
+
+/**
+ * Builds the merged branch on the host: npm ci when the dependencies are missing or the lock file changed, then
+ * now-sdk build, which writes the ids of the merged records into src/fluent/generated/.
+ */
+async function buildTree(ctx, wt, { lockChanged, onLog }) {
+  if (!existsSync(join(wt, 'package.json'))) {
+    onLog('> no package.json in the merged branch: nothing to build');
+    return false;
+  }
+  const npm = npmCli();
+  const run = (args) => (npm ? ctx.exec(process.execPath, [npm, ...args], { cwd: wt, timeout: 15 * 60_000, onLine: onLog }) : ctx.exec('npm', args, { cwd: wt, timeout: 15 * 60_000, onLine: onLog }));
+  if (lockChanged || !existsSync(join(wt, 'node_modules'))) {
+    onLog('> npm ci');
+    const r = await run(['ci']);
+    if (r.code !== 0) throw new HarnessError('BUILD_FAILED', `npm ci failed in ${wt}: ${(r.stderr || r.stdout).trim().split(/\r?\n/).slice(-5).join(' ')}`);
+  }
+  onLog('> now-sdk build');
+  const sdk = join(wt, 'node_modules', '@servicenow', 'sdk', 'bin', 'index.js');
+  const r = await ctx.exec(process.execPath, [sdk, 'build'], { cwd: wt, timeout: 15 * 60_000, onLine: onLog });
+  if (r.code !== 0) throw new HarnessError('BUILD_FAILED', `now-sdk build failed on the merged branch in ${wt}. Nothing was committed after the merge; see the log.`);
+  return true;
+}
+
+/**
+ * Step 4 of the flow (roles/README.md): merges the developer's branch and the tester's acceptance branch into
+ * story/<slug>-pr, in its own worktree, builds it, and commits the build's ids. The first merge cuts the pr branch
+ * from dev; later ones (after fix rounds) merge both branches in again. Refused while dev or acceptance has
+ * uncommitted changes: only commits are merged.
+ */
+export async function mergeRun(ctx, slug, { onLog = () => {} } = {}) {
+  readMeta(ctx, slug);
+  const p = runPaths(ctx, slug);
+  const branches = { dev: `story/${slug}-dev`, acceptance: `story/${slug}-acceptance`, pr: `story/${slug}-pr` };
+  const heads = {};
+  for (const tree of ['dev', 'acceptance']) {
+    if (!existsSync(p.tree(tree))) throw new HarnessError('NO_BRANCH', `The ${tree} worktree is missing; sign-off creates it.`);
+    const dirty = await changedFiles(ctx, p.tree(tree));
+    if (dirty.length) throw new HarnessError('DIRTY', `The ${tree} worktree has uncommitted changes (${listed(dirty)}). Only commits are merged: commit or discard them first.`);
+    heads[tree] = await treeCommit(ctx, slug, tree);
+  }
+  const wt = p.tree('pr');
+  const lock = async () => (await git(ctx, wt, ['rev-parse', 'HEAD:package-lock.json'])).stdout.trim();
+  let lockBefore = null;
+  if (!existsSync(wt)) {
+    const exists = (await git(ctx, p.tree('dev'), ['rev-parse', '--verify', '--quiet', `refs/heads/${branches.pr}`])).code === 0;
+    onLog(exists ? `> checking out ${branches.pr}` : `> cutting ${branches.pr} from ${branches.dev}`);
+    await gitOrThrow(ctx, p.tree('dev'), exists ? ['worktree', 'add', wt, branches.pr] : ['worktree', 'add', '-b', branches.pr, wt, branches.dev], `Creating the ${branches.pr} worktree`);
+    if (exists) { lockBefore = await lock(); await mergeBranch(ctx, wt, branches.dev, onLog); }
+  } else {
+    const dirty = await changedFiles(ctx, wt);
+    if (dirty.length) throw new HarnessError('DIRTY', `The pr worktree has uncommitted changes (${listed(dirty)}). Commit or discard them first.`);
+    lockBefore = await lock();
+    await mergeBranch(ctx, wt, branches.dev, onLog);
+  }
+  await mergeBranch(ctx, wt, branches.acceptance, onLog);
+  const built = await buildTree(ctx, wt, { lockChanged: lockBefore !== null && lockBefore !== (await lock()), onLog });
+  if (built) await commitRunFolder(ctx, slug, 'pr', `Build ids for the merge of ${slug}`);
+  const commit = await treeCommit(ctx, slug, 'pr');
+  const entry = { commit, dev: heads.dev, acceptance: heads.acceptance, built, at: ctx.now().toISOString() };
+  updateMeta(ctx, slug, (m) => { m.branches = { ...m.branches, pr: branches.pr }; m.merges = [...(m.merges || []), entry]; });
+  return { ...entry, tree: wt };
+}
+
+/**
+ * Records the pull request a person opened for the merged branch (the "pr" worktree: the developer's commit with the
+ * tester's acceptance branch merged in). Saves the pull request's diff against the base branch as diff.patch in that
+ * worktree's run folder, which is what the reviewer reads. Refused while the worktree has uncommitted changes: a
+ * review must be of a commit.
+ */
+export async function recordPr(ctx, slug, { url, base = 'main' } = {}) {
+  const link = String(url || '').trim();
+  if (!/^https:\/\/[^\s/]+\/[^\s/]+\/[^\s/]+\/pull\/\d+$/.test(link)) {
+    throw new HarnessError('BAD_INPUT', 'Give the pull request URL, for example https://github.com/owner/repo/pull/1.');
+  }
+  const p = runPaths(ctx, slug);
+  const wt = p.tree('pr');
+  if (!existsSync(wt)) {
+    throw new HarnessError('NO_BRANCH', `The pr worktree is missing. Merge first (node harness/cli.mjs merge ${slug}), then open the pull request from it.`);
+  }
+  const dirty = (await changedFiles(ctx, wt)).filter((f) => f !== `.kiwi/runs/${slug}/diff.patch`);
+  if (dirty.length) {
+    throw new HarnessError('DIRTY', `The pr worktree has uncommitted changes (${dirty.slice(0, 5).join(', ')}${dirty.length > 5 ? ', ...' : ''}), so the pull request does not hold them. Commit and push them, then record it.`);
+  }
+  const commit = (await gitOrThrow(ctx, wt, ['rev-parse', 'HEAD'], 'Reading the pull request commit')).trim();
+  const branch = (await gitOrThrow(ctx, wt, ['rev-parse', '--abbrev-ref', 'HEAD'], 'Reading the pull request branch')).trim();
+  // The lock file and the generated id map are thousands of lines that nobody reviews line by line.
+  const diff = await gitOrThrow(ctx, wt, ['diff', `${base}...HEAD`, '--', '.', ':(exclude)package-lock.json', ':(exclude)src/fluent/generated'], 'Reading the pull request diff');
+  mkdirSync(p.runDir('pr'), { recursive: true });
+  writeFileSync(join(p.runDir('pr'), 'diff.patch'), diff);
+  const entry = { url: link, branch, base, commit, at: ctx.now().toISOString() };
+  updateMeta(ctx, slug, (m) => { m.pr = entry; });
+  return entry;
+}
+
+/**
+ * Runs the proof gate (plugins/kiwistack/scripts/check-run.mjs) on the pr worktree's run folder and writes gate.txt:
+ * "PASS" and the commit, or "FAIL" and each problem. The stage reads gate.txt, so a run is done only when the gate
+ * passed on the reviewed pull request. Refused (NO_PR) before a pull request is recorded and (NO_FILE) before the
+ * reviewer wrote review.md: the gate is the last step, not a shortcut. Commits gate.txt on the pr branch.
+ */
+export async function runGate(ctx, slug) {
+  const meta = readMeta(ctx, slug);
+  if (!meta.pr) throw new HarnessError('NO_PR', 'The gate runs on the reviewed pull request: record it first (record-pr), then start the reviewer.');
+  const p = runPaths(ctx, slug);
+  const dir = p.runDir('pr');
+  if (!existsSync(join(dir, 'review.md'))) throw new HarnessError('NO_FILE', 'There is no review.md in the pr worktree yet: start the reviewer first.');
+  const wt = p.tree('pr');
+  const commit = (await gitOrThrow(ctx, wt, ['rev-parse', 'HEAD'], 'Reading the pr commit')).trim();
+  const problems = checkRun(dir);
+  const passed = problems.length === 0;
+  const at = ctx.now().toISOString();
+  const text = passed
+    ? `PASS\nProof gate passed on ${commit} at ${at}.\n`
+    : `FAIL\nProof gate failed on ${commit} at ${at}: ${problems.length} problem(s).\n${problems.map((x) => `- ${x}`).join('\n')}\n`;
+  writeFileSync(join(dir, 'gate.txt'), text);
+  await commitRunFolder(ctx, slug, 'pr', `Proof gate: ${passed ? 'PASS' : 'FAIL'}`);
+  updateMeta(ctx, slug, (m) => { m.gate = { passed, commit, at, problems: problems.length }; });
+  return { passed, commit, problems };
+}
+
+/** The first line of a review file that states a verdict, or its first line of text. */
+function verdictLine(file) {
+  if (!existsSync(file)) return null;
+  const lines = readFileSync(file, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  // Either a "Verdict" heading with the verdict on the next line, a "Verdict: ..." line, or the file's first line of text.
+  const heading = lines.findIndex((l) => /^#+\s*verdict\s*$/i.test(l));
+  const line = (heading >= 0 && lines[heading + 1]) || lines.find((l) => /verdict\s*:/i.test(l)) || lines.find((l) => !l.startsWith('#')) || lines[0];
+  return line ? line.replace(/^[#>*\-\s]+/, '') : null;
+}
+
+/**
+ * Posts the reviewer's verdicts on the pull request, with gh on the host: no sandbox holds GitHub credentials. The
+ * comment says what it is, so nobody takes it for a person's review.
+ */
+export async function postReview(ctx, slug) {
+  const meta = readMeta(ctx, slug);
+  if (!meta.pr) throw new HarnessError('NO_PR', 'No pull request is recorded for this run (record-pr).');
+  const dir = runPaths(ctx, slug).runDir('pr');
+  const review = verdictLine(join(dir, 'review.md'));
+  if (!review) throw new HarnessError('NO_FILE', 'There is no review.md in the pr worktree yet: start the reviewer first.');
+  const agent = meta.roles?.reviewer?.agent || 'the reviewer';
+  const body = [
+    `**Pipeline review by ${agent}, on a different model from the developer.** This is input for the person who reviews the pull request, not an approval.`,
+    '',
+    `- Review: ${review}`,
+    `- Security: ${verdictLine(join(dir, 'security.md')) || 'no security.md'}`,
+    `- Slop: ${verdictLine(join(dir, 'slop.md')) || 'no slop.md'}`,
+    '',
+    `The full files are in \`.kiwi/runs/${slug}/\` on this branch: \`review.md\`, \`security.md\` and \`slop.md\`.`,
+  ].join('\n');
+  const r = await ctx.exec('gh', ['pr', 'comment', meta.pr.url, '--body', body]);
+  if (r.code !== 0) throw new HarnessError('GH_FAILED', `Posting the review failed: ${(r.stderr || r.stdout).trim()}`);
+  updateMeta(ctx, slug, (m) => { m.pr = { ...m.pr, reviewPosted: ctx.now().toISOString() }; });
+  return { url: meta.pr.url, body };
 }
 
 export function updateMeta(ctx, slug, fn) {
