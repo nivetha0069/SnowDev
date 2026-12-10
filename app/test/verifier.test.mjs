@@ -11,7 +11,7 @@ import { describeLine } from '../src/feed.mjs';
 // renderer/verify.js is a plain script: run it in a sandbox and take readVerify from it.
 const box = {};
 runInNewContext(readFileSync(new URL('../renderer/verify.js', import.meta.url), 'utf8'), { globalThis: box });
-const { readVerify, commandIn } = box;
+const { readVerify, commandIn, verdictWords } = box;
 
 const until = (fn, ms = 30_000) => new Promise((resolve, reject) => {
   const start = Date.now();
@@ -28,7 +28,7 @@ test('verify.md: the verdict line, findings by level, and what was not proven', 
   const v = readVerify(VERIFY('X'));
   assert.equal(v.proved, 2);
   assert.equal(v.of, 3);
-  assert.equal(v.verdict, 'Verdict: 2 of 3 passing tests prove their criterion');
+  assert.equal(v.verdict, '2 of 3 passing tests prove their criterion');
   assert.equal(JSON.stringify(v.findings), JSON.stringify([{ id: 'V1', level: 'must', title: "AC2's test never approves the request" }]));
   assert.equal(v.must, 1);
   assert.equal(v.should, 0);
@@ -38,6 +38,19 @@ test('verify.md: the verdict line, findings by level, and what was not proven', 
   assert.equal(none.findings.length, 0);
   assert.equal(none.notProven, 0);
   assert.equal(readVerify('# Verification\n\nNo verdict here.\n').verdict, null);
+  // Near misses a model may write: bold, a closing full stop, nothing to check.
+  assert.equal(readVerify('# Verification\n\n**Verdict:** 3 of 4 passing tests prove their criterion.\n').proved, 3);
+  assert.equal(readVerify('# Verification\n\n**Verdict: 1 of 2 passing tests prove their criterion**\n').of, 2);
+  assert.equal(readVerify('# Verification\n\nVerdict: 0 of 0 passing tests prove their criterion\n').of, 0);
+  assert.equal(readVerify('# Verification\n\nVerdict: 2 of 3 passing tests prove their criterion\n').verdict, '2 of 3 passing tests prove their criterion');
+});
+
+test('a verdict box never reads as clean when the verdict line can\'t be read', () => {
+  const lost = verdictWords(readVerify('# Verification\n\nThe verdict is mostly fine.\n'));
+  assert.equal(lost.headline, "Its verdict couldn't be read here");
+  assert.doesNotMatch(lost.counts, /no findings|0 finding/i);
+  assert.equal(verdictWords(readVerify(VERIFY('X'))).counts, '1 finding (1 must, 0 should), 1 not proven.');
+  assert.equal(verdictWords(readVerify('Verdict: 1 of 1 passing test proves its criterion\n')).counts, 'No findings.');
 });
 
 test('the command to run, out of the harness\'s sign-in and set-up messages', () => {

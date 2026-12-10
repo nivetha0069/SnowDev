@@ -693,12 +693,11 @@ async function tabOverview(body, ctx, route) {
     const card = h('div.card.advice', { id: 'verify-card' }, h('div.kicker', 'Verifier, advice only'), h('p.muted.small', 'Reading verify.md…'));
     body.append(card);
     api.readRunFile(run.slug, 'verify.md').then((text) => {
-      const v = readVerify(text);
+      const words = verdictWords(readVerify(text));
       const who = run.roles?.verifier?.agent ? ` on ${agentName(run.roles.verifier.agent)}` : '';
       card.replaceChildren(h('div.kicker', `Verifier${who}, advice only`),
-        h('h2', v.verdict ? `${v.proved} of ${v.of} passing tests prove their criterion` : 'verify.md has no verdict line'),
-        h('p', `${v.findings.length ? `${v.findings.length} finding${v.findings.length === 1 ? '' : 's'} (${v.must} must, ${v.should} should)` : 'No findings'}` +
-          `${v.notProven ? `, ${v.notProven} not proven` : ''}. This doesn't change the proof check: gate.txt decides whether the story passes.`),
+        h('h2', words.headline),
+        h('p', `${words.counts} This doesn't change the proof check: gate.txt decides whether the story passes.`),
         h('button.btn.small', { type: 'button', onclick: () => openFile('verify.md') }, 'Read verify.md'));
     }).catch((e) => card.replaceChildren(msg('bad', null, e.message)));
   }
@@ -1489,14 +1488,12 @@ function setupCard(board, lane, err, agent) {
 /** The verifier's verdict from verify.md, set apart from the proof check: it's advice, and the gate doesn't count it. */
 function verdictBox(board) {
   const v = board.verify;
-  const counts = v.findings.length
-    ? `${v.findings.length} finding${v.findings.length === 1 ? '' : 's'}: ${v.must} must, ${v.should} should`
-    : 'No findings';
+  const words = verdictWords(v);
   const all = v.of != null && v.proved === v.of;
   return h(`div.verdict${all ? '.all' : ''}`, { 'data-verdict': v.proved != null ? `${v.proved}/${v.of}` : 'none' },
     h('div.kicker', 'Advice, not part of the proof check'),
-    h('p.verdict-line', v.verdict ? `${v.proved} of ${v.of} passing tests prove their criterion` : 'verify.md has no verdict line'),
-    h('p.small', `${counts}${v.notProven ? `, ${v.notProven} not proven` : ''}.`),
+    h('p.verdict-line', words.headline),
+    h('p.small', words.counts),
     h('button.btn.small', { type: 'button', onclick: () => go({ name: 'run', slug: board.slug, tab: 'overview', file: 'verify.md' }) }, 'Read verify.md'));
 }
 

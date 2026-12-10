@@ -23,13 +23,14 @@
 
   function readVerify(text) {
     const s = String(text ?? '');
-    const v = /^Verdict:[ \t]*(\d+)[ \t]+of[ \t]+(\d+)[ \t]+passing tests?[ \t]+proves?[ \t]+(?:its|their)[ \t]+criteri(?:on|a)[ \t]*$/im.exec(s);
+    // The template's exact shape, give or take bold markers and a closing full stop.
+    const v = /^[ \t]*(?:\*\*|__)?Verdict:?(?:\*\*|__)?:?[ \t]*(\d+)[ \t]+of[ \t]+(\d+)[ \t]+passing tests?[ \t]+proves?[ \t]+(?:its|their)[ \t]+criteri(?:on|a)\.?(?:\*\*|__)?\.?[ \t]*$/im.exec(s);
     const findings = [...s.matchAll(/^###[ \t]+(V\d+)[ \t]*\((must|should)\)[ \t]*(.*)$/gim)]
       .map((m) => ({ id: m[1], level: m[2].toLowerCase(), title: m[3].trim() }));
     return {
       proved: v ? Number(v[1]) : null,
       of: v ? Number(v[2]) : null,
-      verdict: v ? v[0].trim() : null,
+      verdict: v ? `${v[1]} of ${v[2]} passing tests prove their criterion` : null,
       findings,
       must: findings.filter((f) => f.level === 'must').length,
       should: findings.filter((f) => f.level === 'should').length,
@@ -43,6 +44,19 @@
     return m ? m[1] : null;
   }
 
+  /**
+   * The verdict in words for a box: its headline and a line of counts. When the verdict line can't be read, it says
+   * so and leaves the counts out, so an unreadable report never looks like a clean one.
+   */
+  function verdictWords(v) {
+    if (!v.verdict) return { headline: "Its verdict couldn't be read here", counts: 'Open verify.md to see what the verifier found.' };
+    const found = v.findings.length
+      ? `${v.findings.length} finding${v.findings.length === 1 ? '' : 's'} (${v.must} must, ${v.should} should)`
+      : 'No findings';
+    return { headline: v.verdict, counts: `${found}${v.notProven ? `, ${v.notProven} not proven` : ''}.` };
+  }
+
   root.readVerify = readVerify;
+  root.verdictWords = verdictWords;
   root.commandIn = commandIn;
 })(globalThis);
