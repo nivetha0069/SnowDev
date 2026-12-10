@@ -656,7 +656,7 @@ test('a Codex sandbox that is not signed in is refused before the agent runs, wi
   const base = fakeSbx(() => {});
   const { h, calls } = await setup({ sbx: (args, opts) => (args[0] === 'exec' && args.includes('login') ? { code: 1, stdout: 'Not logged in', stderr: '' } : base(args, opts)) });
   const run = await signedRun(h);
-  await assert.rejects((await h.startRole(run.slug, 'tester-1')).done, (e) => e.code === 'NOT_SIGNED_IN' && /codex login --device-auth/.test(e.message));
+  await assert.rejects((await h.startRole(run.slug, 'tester-1')).done, (e) => e.code === 'NOT_SIGNED_IN' && /codex login --device-auth/.test(e.message) && /codex login --device-auth$/.test(e.command));
   assert.ok(!calls.some((c) => c.args[0] === 'exec' && c.args.includes('--json')), 'the agent never ran');
 });
 
@@ -732,7 +732,7 @@ test('the verifier runs on agy: installs it for its own sandbox, needs a sign-in
   await realExec('git', ['-C', ready.prTree, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'qa']);
 
   await assert.rejects((await h.startRole(ready.run.slug, 'verifier')).done,
-    (e) => e.code === 'NOT_SIGNED_IN' && /Google OAuth/.test(e.message));
+    (e) => e.code === 'NOT_SIGNED_IN' && /Google OAuth/.test(e.message) && /^sbx exec -it \S+-verifier \/home\/agent\/\.local\/bin\/agy$/.test(e.command));
   const create = calls.find((c) => c.args[0] === 'create');
   assert.ok(create.args.includes('shell'), 'agy runs in a plain shell sandbox');
   assert.ok(create.args.includes('kiwi-sn-readonly'));
@@ -776,7 +776,7 @@ test('the verifier switches to muse, which a person installs: refused until it i
   assert.equal(about.roles.verifier.current, 'muse');
   assert.equal(about.about.muse.proven, false);
   assert.equal(about.about.agy.label, 'Gemini 4 Neon (Antigravity CLI)');
-  await assert.rejects((await h.startRole(ready.run.slug, 'verifier')).done, (e) => e.code === 'NOT_SET_UP' && /muse-wonder-1\.0/.test(e.message));
+  await assert.rejects((await h.startRole(ready.run.slug, 'verifier')).done, (e) => e.code === 'NOT_SET_UP' && /muse-wonder-1\.0/.test(e.message) && /^sbx exec -it \S+ sh$/.test(e.command));
   assert.deepEqual(state.allowed, [], 'the harness never opens the network for muse');
 
   state.installed.muse = true;
@@ -788,4 +788,32 @@ test('the verifier switches to muse, which a person installs: refused until it i
   assert.ok(logs.some((l) => /not been run end to end/.test(l)));
   // Back to Neon from now on.
   assert.equal((await h.setRoleAgent('verifier', null)).roles.verifier.current, 'agy');
+});
+
+test('sandboxesOf lists a run\'s sandboxes without starting them, and checks sign-ins only when asked', async () => {
+  const state = { installed: { agy: true }, allowed: [], signedIn: false };
+  const sbxFake = shellSbx(state, () => {});
+  const { h, calls } = await setup({ sbx: (args, opts) => {
+    if (args[0] === 'ls') {
+      return { code: 0, stdout: 'SANDBOX AGENT STATUS\n' +
+        'sd-equipment-requests-tester-1 codex ○ stopped\nsd-equipment-requests-verifier shell ● running\nsd-equipment-requests-verifier-muse shell ○ stopped\n', stderr: '' };
+    }
+    return sbxFake(args, opts);
+  } });
+  const run = await h.createRun({ story: 'Equipment requests', crawl: false });
+  const list = await h.sandboxesOf(run.slug);
+  assert.ok(!calls.some((c) => c.args[0] === 'exec'), 'nothing is started');
+  const verifier = list.find((r) => r.role === 'verifier' && r.agent === 'agy');
+  assert.deepEqual({ exists: verifier.exists, status: verifier.status, current: verifier.current, signedIn: verifier.signedIn },
+    { exists: true, status: 'running', current: true, signedIn: null });
+  assert.ok(list.some((r) => r.role === 'verifier' && r.agent === 'muse' && !r.current && r.status === 'stopped'), 'a sandbox on another agent is listed too');
+  assert.equal(list.find((r) => r.role === 'developer').exists, false);
+
+  const checked = await h.sandboxesOf(run.slug, { check: true });
+  const v = checked.find((r) => r.role === 'verifier' && r.agent === 'agy');
+  assert.equal(v.signedIn, false);
+  assert.match(v.command, /^sbx exec -it sd-equipment-requests-verifier \/home\/agent\/\.local\/bin\/agy$/);
+  assert.equal(checked.find((r) => r.role === 'tester-1').signedIn, true, 'the fake Codex is signed in');
+  assert.equal(checked.find((r) => r.role === 'verifier' && r.agent === 'muse').setUp, false);
+  assert.equal(checked.find((r) => r.role === 'developer').signedIn, null, 'a missing sandbox is not checked');
 });

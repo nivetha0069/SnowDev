@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { AGENTS, HarnessError, git, loadSettings, sandboxPath, saveSettings, sbxPath } from './base.mjs';
-import { AGENT_SPECS, agentCommand, prepareAgent, readUsageLine, usageRecord } from './agents.mjs';
+import { AGENT_SPECS, agentCommand, prepareAgent, readUsageLine, signInStatus, usageRecord } from './agents.mjs';
 import { registerServer } from './checks.mjs';
 import { briefChecked, changedFiles, commitRunFolder, devCommit, fixRoundLimit, lastInstall, readAcceptance, readRun, runPaths, treeCommit, updateMeta } from './runs.mjs';
 
@@ -78,6 +78,38 @@ export function setRoleAgent(ctx, role, agent) {
 /** A sandbox is made for one agent, so a role on an agent other than its default gets a sandbox of its own. */
 export function sandboxName(slug, role, agent = ROLES[role]?.agent) {
   return `sd-${slug}`.slice(0, 40).replace(/-+$/, '') + `-${role}` + (agent && agent !== ROLES[role]?.agent ? `-${agent}` : '');
+}
+
+/**
+ * A run's sandboxes, one row per role on the agent it runs on now, plus any it has on other agents:
+ * { role, agent, sandbox, exists, status, signedIn, setUp, command }. status is sbx's ("running", "stopped") or null
+ * when the sandbox doesn't exist yet. Without { check: true } nothing is started and signedIn is null. With it, each
+ * existing sandbox is asked whether its agent can run (a stopped one starts for that). command is the terminal
+ * command that signs it in or sets it up. Claude signs in through sbx's account-wide secret, so its signedIn stays null.
+ */
+export async function sandboxesOf(ctx, slug, { check = false } = {}) {
+  readRun(ctx, slug);
+  const settings = loadSettings(ctx);
+  const sbx = sbxPath(ctx);
+  const rows = new Map();
+  for (const line of (await ctx.exec(sbx, ['ls'])).stdout.split(/\r?\n/).slice(1)) {
+    // A row reads "NAME AGENT ● running ...": the status is the word after the dot.
+    const [name, agent] = line.trim().split(/\s+/);
+    if (name) rows.set(name, { sbxAgent: agent, status: line.match(/\b(running|stopped|starting|stopping|created|paused)\b/)?.[1] ?? null });
+  }
+  const out = [];
+  for (const role of Object.keys(ROLES)) {
+    const current = agentFor(role, settings);
+    for (const agent of AGENTS) {
+      const sandbox = sandboxName(slug, role, agent);
+      const row = rows.get(sandbox);
+      if (!row && agent !== current) continue;
+      const entry = { role, agent, current: agent === current, sandbox, exists: Boolean(row), status: row?.status ?? null, signedIn: null, setUp: null, command: null };
+      if (check && row) Object.assign(entry, await signInStatus(ctx, sbx, sandbox, agent));
+      out.push(entry);
+    }
+  }
+  return out;
 }
 
 /** The rounds a role can be started for, beyond its first run. */

@@ -7,10 +7,12 @@ import { fileURLToPath } from 'node:url';
 import { lookup } from 'node:dns/promises';
 
 export class HarnessError extends Error {
-  constructor(code, message) {
+  /** extra.command: a command the person runs to fix it (a sign-in, an install), for an app to show on its own. */
+  constructor(code, message, extra = {}) {
     super(message);
     this.name = 'HarnessError';
     this.code = code;
+    if (extra.command) this.command = extra.command;
   }
 }
 

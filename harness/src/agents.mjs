@@ -30,6 +30,33 @@ export const AGENT_SPECS = {
 };
 
 /**
+ * Whether an agent can run in a sandbox now, without running it: { signedIn, setUp, command }. signedIn is null where
+ * the harness can't tell: Claude signs in through sbx's account-wide secret, not per sandbox. command is what the
+ * person runs in a terminal to sign in or set up. Checking runs a command in the sandbox, which starts it if stopped.
+ */
+export async function signInStatus(ctx, sbx, name, agent) {
+  const run = (args, opts = {}) => ctx.exec(sbx, args, opts);
+  if (agent === 'codex') {
+    const command = `sbx exec -it ${name} codex login --device-auth`;
+    return { setUp: true, signedIn: (await run(['exec', name, 'codex', 'login', 'status'])).code === 0, command };
+  }
+  if (agent === 'agy') {
+    const command = `sbx exec -it ${name} ${AGY}`;
+    if ((await run(['exec', name, 'test', '-x', AGY])).code !== 0) return { setUp: false, signedIn: false, command: null };
+    // Listing models needs a signed-in account; a sandbox nobody has signed in to exits with an error.
+    const models = await run(['exec', name, AGY, 'models'], { timeout: 2 * 60_000 });
+    return { setUp: true, signedIn: models.code === 0 && /gemini/i.test(models.stdout), command };
+  }
+  if (agent === 'muse') {
+    const command = `sbx exec -it ${name} sh`;
+    // Muse's sign-in check is undocumented: installed is as far as the harness can tell.
+    const installed = (await run(['exec', name, 'test', '-x', MUSE])).code === 0;
+    return { setUp: installed, signedIn: installed ? null : false, command };
+  }
+  return { setUp: true, signedIn: null, command: null };
+}
+
+/**
  * Gets an agy or muse sandbox ready: the CLI installed, signed in, and pointed at the sandbox's MCP gateway when the
  * role has a ServiceNow server. Claude and Codex come with their sandboxes; Codex's sign-in is checked here too.
  * step(label, args, opts) runs an sbx command and logs it.
@@ -37,10 +64,10 @@ export const AGENT_SPECS = {
 export async function prepareAgent(ctx, sbx, name, agent, { role, staticMcp, step, onLog }) {
   const run = (args, opts = {}) => ctx.exec(sbx, args, opts);
   if (agent === 'codex') {
-    const status = await run(['exec', name, 'codex', 'login', 'status']);
-    if (status.code !== 0) {
+    const { signedIn, command } = await signInStatus(ctx, sbx, name, agent);
+    if (!signedIn) {
       throw new HarnessError('NOT_SIGNED_IN', `Codex isn't signed in in the sandbox ${name}. Sign in once, in a terminal: ` +
-        `sbx exec -it ${name} codex login --device-auth. Then start ${role} again.`);
+        `${command}. Then start ${role} again.`, { command });
     }
     return;
   }
@@ -54,27 +81,33 @@ export async function prepareAgent(ctx, sbx, name, agent, { role, staticMcp, ste
       // Google's script checks the build's SHA-512 before it installs it in ~/.local/bin.
       const r = await step('installing the Antigravity CLI in the sandbox', ['exec', name, 'sh', '-c',
         'curl -fsSL https://antigravity.google/cli/install.sh -o /tmp/agy-install.sh && bash /tmp/agy-install.sh'], { timeout: 10 * 60_000 });
-      if (r.code !== 0) throw new HarnessError('SETUP_FAILED', 'Installing the Antigravity CLI in the sandbox failed; see the log.');
+      if (r.code !== 0) {
+        throw new HarnessError('SETUP_FAILED', 'Installing the Antigravity CLI in the sandbox failed; see the log.',
+          { command: `sbx exec -it ${name} sh -c "curl -fsSL https://antigravity.google/cli/install.sh | bash"` });
+      }
     }
     // agy reads MCP servers from its own file. The sandbox's gateway serves the role's ServiceNow server over HTTP.
     const config = staticMcp === 'none'
       ? 'printf \'{"mcpServers":{}}\\n\''
       : 'printf \'{"mcpServers":{"sandbox-gateway":{"serverUrl":"%s"}}}\\n\' "$MCP_GATEWAY_URL"';
     const c = await run(['exec', name, 'sh', '-c', `mkdir -p ~/.gemini/config && ${config} > ~/.gemini/config/mcp_config.json`]);
-    if (c.code !== 0) throw new HarnessError('SETUP_FAILED', `Pointing the Antigravity CLI at the sandbox's MCP gateway failed: ${(c.stderr || c.stdout).trim()}`);
-    // Listing models needs a signed-in account; a sandbox nobody has signed in to exits with an error.
-    const models = await run(['exec', name, AGY, 'models'], { timeout: 2 * 60_000 });
-    if (models.code !== 0 || !/gemini/i.test(models.stdout)) {
+    if (c.code !== 0) {
+      throw new HarnessError('SETUP_FAILED', `Pointing the Antigravity CLI at the sandbox's MCP gateway failed: ${(c.stderr || c.stdout).trim()}`,
+        { command: `sbx exec -it ${name} sh` });
+    }
+    const { signedIn, command } = await signInStatus(ctx, sbx, name, agent);
+    if (!signedIn) {
       throw new HarnessError('NOT_SIGNED_IN', `The Antigravity CLI isn't signed in in the sandbox ${name}. Sign in once, in a terminal: ` +
-        `sbx exec -it ${name} ${AGY}, choose Google OAuth, open the link it prints and paste the code back. Then start ${role} again.`);
+        `${command}, choose Google OAuth, open the link it prints and paste the code back. Then start ${role} again.`, { command });
     }
     return;
   }
   if (agent === 'muse') {
-    if ((await run(['exec', name, 'test', '-x', MUSE])).code !== 0) {
+    const { setUp, command } = await signInStatus(ctx, sbx, name, agent);
+    if (!setUp) {
       throw new HarnessError('NOT_SET_UP', `The Muse Code CLI isn't installed in the sandbox ${name}, and the harness doesn't install it ` +
-        `until its install site is confirmed as Meta's. Install it there by hand (sbx exec -it ${name} sh), sign in, and choose ` +
-        `${AGENT_SPECS.muse.model} with /model. Then start ${role} again.`);
+        `until its install site is confirmed as Meta's. Install it there by hand (${command}), sign in, and choose ` +
+        `${AGENT_SPECS.muse.model} with /model. Then start ${role} again.`, { command });
     }
     onLog('! muse has not been run end to end here yet: its headless flags and usage output come from unconfirmed docs');
     if (staticMcp !== 'none') onLog('! muse is not connected to the ServiceNow server: how it configures MCP is undocumented, so it reads files only');

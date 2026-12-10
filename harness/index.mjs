@@ -2,7 +2,7 @@
 import { HarnessError, defaultContext, loadSettings as load, saveSettings as save } from './src/base.mjs';
 import { applyFix as fix, checkSetup as check } from './src/checks.mjs';
 import * as runs from './src/runs.mjs';
-import { roleAgents as agentsOf, setRoleAgent as setAgent, startRole as start } from './src/roles.mjs';
+import { roleAgents as agentsOf, sandboxesOf as sandboxes, setRoleAgent as setAgent, startRole as start } from './src/roles.mjs';
 
 /** Builds the API over a context; tests pass fakes for exec, home, now and resolveHost. */
 export function createHarness(overrides = {}) {
@@ -30,12 +30,13 @@ export function createHarness(overrides = {}) {
     startRole: async (slug, role, opts) => start(ctx, slug, role, opts),
     roleAgents: async () => agentsOf(ctx),
     setRoleAgent: async (role, agent) => setAgent(ctx, role, agent),
+    sandboxesOf: (slug, opts) => sandboxes(ctx, slug, opts),
   };
 }
 
 const h = createHarness();
 export const {
   loadSettings, saveSettings, checkSetup, applyFix, createRun, listRuns, readRun, readRunFile,
-  checkCrawlBrief, readAcceptance, saveAcceptance, signOff, recordInstall, allowRound, mergeRun, recordPr, postReview, runGate, startRole, roleAgents, setRoleAgent,
+  checkCrawlBrief, readAcceptance, saveAcceptance, signOff, recordInstall, allowRound, mergeRun, recordPr, postReview, runGate, startRole, roleAgents, setRoleAgent, sandboxesOf,
 } = h;
 export { HarnessError };

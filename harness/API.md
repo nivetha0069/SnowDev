@@ -107,12 +107,21 @@ A run is a folder `.kiwi/runs/<slug>/` in the app repo, as in kiwi-team.
     that agent reads (`CLAUDE.md` or `AGENTS.md`).
   - A tester or reviewer on the developer's agent logs a warning: its findings are no longer independent of the build.
   - `roles[role].agent` records which agent ran.
+- `sandboxesOf(slug, { check }) -> [{ role, agent, current, sandbox, exists, status, signedIn, setUp, command }]`. A
+  run's sandboxes: each role on its current agent, plus any sandbox it has on another agent. Without `check` nothing
+  is started and `signedIn` is null. With `check: true` each existing sandbox is asked (a stopped one starts for it);
+  `command` is the terminal command that signs it in or sets it up. Sign-ins are per sandbox for Codex and `agy`.
+  Claude uses sbx's account-wide `anthropic` secret, so its `signedIn` stays null.
 - `startRole(slug, role, { onLog }) -> { done: Promise<{ code, agent, problems, needsInstall, limited }>, stop() }`.
   `limited` is true when the agent stopped because its tokens ran out. The log then names the agent to switch to;
   the partial work stays in the worktree for it. `needsInstall`
   is true when the developer changed source and had no now-sdk login: install, `recordInstall`, then the test round. `role` is `crawler`,
-  `requirements`, `developer`, `tester-1`, `tester-2` or `reviewer`. `onLog(line)` streams progress lines (`> ...`)
+  `requirements`, `developer`, `tester-1`, `tester-2`, `reviewer` or `verifier` (on `agy`, Gemini 4 Neon, or `muse`,
+  Muse Wonder: pass `{ agent }` or use `setRoleAgent`; it writes `verify.md`, advisory, and needs `qa.md` in the pr
+  run folder). `onLog(line)` streams progress lines (`> ...`)
   and the agent's JSON output lines. `problems` lists paths the role changed outside its own; then nothing is
   committed. Refusals: `BRIEF_NOT_CHECKED`, `NOT_SIGNED_OFF`, `NO_BRANCH` (`tester-2` before a merge), `NO_PR`
   (`reviewer` before `recordPr`), `NOT_INSTALLED`, `BAD_INPUT` (a round the role doesn't have), `NOT_SIGNED_IN` (a Codex
-  sandbox not yet signed in: the message gives the `sbx exec -it <sandbox> codex login --device-auth` to run).
+  or agy sandbox not yet signed in), `NOT_SET_UP` (muse not installed in its sandbox: a person installs it) and
+  `SETUP_FAILED` (installing agy failed). These three carry `error.command`, the command the person runs in a
+  terminal to fix it, such as `sbx exec -it <sandbox> codex login --device-auth`; the message says the rest.
