@@ -1,0 +1,9 @@
+claude.svg and openai.svg are the "claude" and "openai" icons from Codicons (@vscode/codicons 0.0.45),
+https://github.com/microsoft/vscode-codicons, by Microsoft, licensed under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/). Unchanged.
+
+The marks are trademarks of Anthropic and OpenAI. SnowDev shows them only to say which agent a role runs:
+Claude Code or Codex.
+
+snowdev.svg is SnowDev's own mark, drawn for this app: a leaping gazelle in heat colours with lime horns.
+It is not either company's logo and does not use their marks.

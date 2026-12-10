@@ -142,6 +142,22 @@ function lintPlugin(p) {
 }
 for (const p of PLUGINS) lintPlugin(p);
 
+// Role files (roles/<role>/CLAUDE.md or AGENTS.md) point at kiwistack files by path from the repo root,
+// written `$KIWI_ROOT/plugins/...` or `plugins/...`. Every such path must exist.
+const rolesDir = join(root, 'roles');
+if (existsSync(rolesDir)) {
+  let roleFiles = 0;
+  for (const file of walk(rolesDir)) {
+    roleFiles++;
+    const text = readFileSync(file, 'utf8');
+    for (const m of text.matchAll(/`(?:\$KIWI_ROOT\/)?(plugins\/[^`\s]+)`/g)) {
+      if (m[1].includes('<')) continue;
+      if (!existsSync(join(root, m[1]))) err(file, `path ${m[1]} does not exist`);
+    }
+  }
+  summaries.push(`roles: ${roleFiles} role files, paths checked.`);
+}
+
 if (errors.length) {
   console.error(errors.join('\n'));
   console.error(`\n${errors.length} problem(s).`);

@@ -1,0 +1,241 @@
+# Stott
+
+Stott is the SnowDev desktop app, named for stotting, the springy bounding run of a gazelle. Until December 2026 the
+app itself was called SnowDev.
+
+A desktop front end for the SnowDev harness (`harness/`). Every decision stays in the harness: the app shows what the
+harness reports and passes your clicks back to it. It is made for consultants rather than developers, so it uses plain
+words and tells you what to do next.
+
+![Stories](screenshots/04-stories.png)
+
+## Install and run
+
+From the repository root, on Windows (macOS and Linux work too):
+
+```powershell
+npm install
+npm run app
+```
+
+`npm install` installs Electron for `app/` only; the rest of the repository has no dependencies. Electron downloads
+its program the first time it runs. If `npm run app` says Electron is missing, run
+`node node_modules/electron/install.js` once.
+
+The app opens on the stories list, or on the setup check if there are no stories yet. Settings has the folders
+(engine folder, app repository, story work folder) and the name recorded when you check a brief or sign off. The
+harness keeps them in `harness.json` in your `.kiwistack` folder.
+
+## Install on Windows
+
+```powershell
+npm run app:package
+```
+
+This builds `app/dist/Stott-Setup-<version>.exe` (about 150 MB, a few minutes) with nothing to download: it uses
+the Electron that `npm install` already fetched, plus `tar.exe` and IExpress, which come with Windows. To bundle another copy of the harness, such as a checkout with
+changes not committed yet, add `-- --harness <folder>`; the `roles` folder beside it is bundled too, since each
+role's sandbox is set up from `roles/<role>`. Run the setup
+file and it installs Stott for you alone, without admin rights, in `%LOCALAPPDATA%\Programs\Stott`. It adds
+Start menu and desktop shortcuts, adds Stott to Settings, Apps so you can remove it there, and then starts it.
+`Stott-Setup-<version>.exe /Q` installs without asking. If the app is still installed under its old name
+(`Programs\SnowDev`), the installer removes that copy first; stories and settings stay.
+
+The installed app runs the harness it was built with, on the settings in your `.kiwistackharness.json`, so it
+shows the same stories as `npm run app`. Removing it leaves your stories, settings and `.kiwistack` folder alone.
+The setup file isn't signed, so Windows SmartScreen may warn the first time; choose More info, then Run anyway.
+
+## Screens
+
+| Screen | What you do there |
+| --- | --- |
+| Setup check | See what this computer is missing, with a button for each one the harness can fix itself. |
+| Settings | Choose the folders and your name, pick light, dark or the same as Windows, and turn demo mode on or off. |
+| New story | Paste a story or open a TASK.md, give it a title, and choose whether to search the web first. |
+| New scope | Give Stott a whole scope document (a BRD, runbook or statement of work) instead of one story: drop or open a .md or .txt file, or paste it. It is saved as scope.md and the crawl stays off. You can also drop the file anywhere on the window, from any screen, or use "Start from a scope" on Stories. It needs an engine (harness) whose createRun takes a scope; an older one says so. |
+| Stories | Every story, with its step (1 to 8) and the ones waiting for you. |
+| Story: Overview | What comes next, the run's files with a viewer, its branches, and the roles that have run. |
+| Story: Crawl brief | Read and edit the brief, then confirm "Checked, nothing private". If a private detail is left in it, the harness refuses and says which. |
+| Story: Criteria and sign-off | Read each criterion as Given / When / Then, answer the open questions, edit acceptance.md, and sign off. |
+| Story: Roles | The roles (web research, requirements, developer, the developer's test round, two testers, reviewer). Start and stop each one, follow its output as a readable feed or in full, and see why a role can't start yet. A role that finished but whose changes weren't saved says why. |
+
+### Runs from a scope document
+
+For a run started from a scope document, the Overview shows the document's name and the stories the requirements
+role split it into (`stories.md`, its `## S1 …` headings), with buttons to read `scope.md` and `stories.md`; the
+viewer opens on the stories. On Criteria and sign-off, the `## Not in this story` list from `acceptance.md` comes
+before the criteria, in red, and the sign-off bar counts it: signing off agrees those things are left out. Scope
+documents need a harness whose `createRun` takes `scope`; with an older one New story shows only the story form.
+
+### Which agent runs each role
+
+Each lane on the Roles tab says which agent it runs on (Claude Code or Codex) and has a picker beside its Start
+button; Settings has the same pickers for every role under **Agents**, with each role's default marked. A choice is
+saved with `setRoleAgent`; setting a role back to its default clears it. Once a role has run, its lane says which
+agent ran it.
+
+- **Out of tokens.** When a role ends with `limited`, the lane says the agent ran out of tokens and offers
+  **Start again on** the other agent, for that run only.
+- **Not signed in.** When the agent itself answers 401 (not a ServiceNow call inside the run), the lane says, for
+  example, "Codex isn't signed in in this sandbox", with the same button.
+- **Not independent.** A tester or the reviewer set to the developer's agent is marking its own side's work, so its
+  lane says its findings are no longer independent of the build. The harness logs a `! ` line for this too.
+
+Once a role has run, its lane also shows what the run used, from the `usage-<role>.json` the harness leaves in the
+run folder: minutes, turns, tokens in and out, and the list price, or "no price" when the agent gives none (Codex
+logs no price, so its `cost_usd` is null). The developer's test round writes the developer's file, so only the
+developer's lane shows it. Harnesses that write no usage files show no usage line.
+
+When the crawler finishes without citing a single page (its result's `sourced` is 0), its lane says **Finished,
+nothing sourced** in mandarin, with what that means for requirements and a button to the setup check, which notes a
+missing `firecrawl` sbx server.
+
+This needs a harness with `roleAgents`; with an older one the pickers are hidden and the app refuses an agent
+override, because an older harness would quietly run the default.
+
+### A terminal of your own
+
+Some steps need you at a prompt: `sbx mcp auth firecrawl`, `sbx exec -it <sandbox> codex login --device-auth`,
+`now-sdk install`. The Roles tab has a **Terminal** card: **Open a terminal here** starts PowerShell in the run
+folder, inside the app. It is a real console (a pseudo-terminal from [node-pty](https://github.com/microsoft/node-pty),
+drawn by [xterm.js](https://xtermjs.org)), with your own rights, so interactive commands, colours and Ctrl+C work;
+Ctrl+C copies instead when text is selected, and Ctrl+V pastes. Each story keeps one shell while the app is open, so
+you can go to another tab and come back to it. **End the session** stops it, and closing the app or reloading the
+page stops them all.
+
+On the install card, **Open a terminal there** opens the same terminal in the developer's folder, or moves the
+running one there (`Set-Location`). **In a new window** opens Windows Terminal instead (or a PowerShell window where
+Windows Terminal isn't installed; Terminal on macOS), and a build without node-pty only has that.
+
+**Sandbox dashboard** opens the Docker Sandboxes dashboard (`sbx tui`), where each role's sandbox shows with its
+state. It runs in the story's terminal: it starts one in the run folder if none is open, types `sbx tui` at the
+prompt if one is, and only brings the dashboard back into view if it is already open. Ctrl+C, then **Yes**, leaves it
+for the shell. Without node-pty it opens in a window of its own.
+
+### Installing the developer's build
+
+An account with MFA can't install from a sandbox, so when the developer changes the app without a now-sdk login,
+its result says the build needs installing. The Roles tab then shows a card with the command to run in a terminal
+(`now-sdk install --auth <your login>` in the developer's folder; set the login under Settings), a button to copy
+it, and **I've installed it**, which records the install with your name (`recordInstall`). After that, start the
+**Developer: test round** lane: it runs the ATF tests on the instance, fixes what fails and rebuilds. If that
+rebuild needs installing again, the card comes back.
+
+This needs a harness with `recordInstall`. With an older one the test-round lane is hidden and the app refuses the
+test round, because an older harness would run it as a whole new developer build.
+
+## Light and dark
+
+![Stories in the dark theme](screenshots/15-stories-dark.png)
+
+Both themes use deep purple, black and white, with acid lime for what needs you and mandarin for what is running: big
+headings and numbers, flat colour with a coarse sand grain over it, solid cards and flat violet hero cards, like a
+year-in-review poster. Nothing glows or blurs.
+
+Behind every screen, across the whole window, is ink in water in Barbie pink, acid lime and flame orange
+(`renderer/flow.js`): a small fluid simulation on the graphics card. A plume of orange keeps pouring in at the top and
+winds down through the middle, a slow current keeps it all turning, and now and then a fresh drop of ink lands. The
+cursor pushes the water and pours ink into it, denser the faster it moves, and a click drops a bright burst. The ink
+is kept deep in the dark theme and pale in the light one, and text standing straight on it has a soft halo in the page
+colour, so every screen stays readable. It draws 60 times a second while the cursor is busy (about 11% of a core), 30
+at rest (about 6%), 15 while another window has the focus, and nothing while the window is minimised. Without WebGL2
+the background stays plain.
+
+Story rows lean towards the cursor on a hard ledge (`renderer/pointer.js`). A running role has a mandarin strip
+marching along the top of its lane, and a lane that changes state gives a small bounce. With reduced motion turned on
+in Windows the ink settles into one still picture and nothing animates.
+
+The dark theme is the default; the
+light one is white with deep purple. Choose one under Settings, Appearance, or choose "Same as Windows" to follow
+the colour mode in Windows settings. The choice is saved in the app's own preferences and also sets the window's
+title bar.
+
+Each role on the Roles screen shows the mark of the agent it runs (Claude Code or Codex). The Stott mark in the sidebar (`renderer/img/snowdev.svg`) is the app's own: a leaping
+gazelle in heat colours with lime horns. The same mark on its tile is the window and taskbar icon (`icons/`: `icon.svg` is
+the source, and `icons/render-icon.cjs` says how to remake `icon.png` and `icon.ico` from it).
+
+## Demo mode
+
+Demo mode lets you try every screen without ServiceNow, Docker or an agent. Start it with:
+
+```powershell
+npm run app -- --demo
+```
+
+Or turn it on in Settings. That choice is kept in the app's own preferences, not in `harness.json`, and the app
+restarts its screens to switch.
+
+Demo mode uses the real harness with these parts faked (`src/demo.mjs`):
+
+- **Home folder.** It uses a temporary folder with a `.kiwistack/config.json` that names a made-up instance
+  (`dev000000.service-now.com`) and app scope. Your real settings and `.kiwistack` folder are never read or written.
+- **App repository.** It uses a new, empty Git repository in that temporary folder. Branches and commits are real Git.
+- **Docker Sandboxes (`sbx`).** A fake answers `sbx` commands. Its registered ServiceNow servers start out with one
+  broken and one missing, so the setup check has something to fix. Creating, running and stopping a sandbox only
+  pretends.
+- **Agents.** Each role "runs" a script that streams output like Claude Code or Codex and writes the files the real
+  role would write: requirements.md, acceptance.md with three criteria and two open questions, a build and tests. Stop
+  works.
+- **Other tools.** `where`, `powershell` and `winget` are faked: Claude Code is found and Codex isn't.
+- **Seeded stories.** There are four stories at different steps: one needs its crawl brief checked, one waits for a
+  sign-off, one has web research off, and one is in testing. The second tester and the reviewer run after the
+  harness merges the branches, which is not built yet, so they always say "Not available yet".
+
+The temporary folder has spaces in its name on purpose, to prove paths with spaces work. It is deleted when the app
+quits.
+
+## Screenshots
+
+```powershell
+npm run app:screenshots
+```
+
+This starts in demo mode, walks through each screen, saves 18 PNGs (13 light, then 5 dark) to `app/screenshots/`, and
+quits. It exits with an error if a screen fails or the page logs an error. If a screen fails, it also saves `failed-<name>.png`, which is
+git-ignored. To save the PNGs somewhere else, run `npm run app -- --screenshot <folder>`. A relative folder is
+resolved against the folder you ran the command from.
+
+## How it fits together
+
+- `main.mjs` is the main process. It opens the window, locks it down and answers IPC calls.
+- `src/backend.mjs` calls the harness (`createHarness` from `harness/`). It allows a fixed list of calls, keeps the
+  role sessions and sends their output to the window line by line.
+- `src/feed.mjs` turns Claude Code's and Codex's JSON output into readable lines.
+- `preload.cjs` gives the page a small `window.snowdev` API. Every call returns `{ ok, value }` or
+  `{ ok: false, code, message }`, so harness error codes such as `PRIVATE_DETAIL` or `NOT_SIGNED_OFF` reach the
+  screens intact.
+- `renderer/` holds the screens in plain HTML, CSS and JavaScript, with no build step.
+- The Roles tab's terminal runs its shell in the main process with node-pty (`term-open`, `term-write`,
+  `term-resize`, `term-close`); the page draws it with xterm.js from `renderer/vendor/xterm/`, a copy of
+  `@xterm/xterm` and `@xterm/addon-fit` (MIT, licences next to them). xterm.js styles itself with `<style>`
+  elements, which the CSP blocks, so `renderer/term-styles.js` turns their text into constructed stylesheets
+  instead of allowing inline styles. The packager copies node-pty's JavaScript and Windows binaries into the app.
+
+Security:
+
+- The window runs with `contextIsolation`, `sandbox`, no Node integration and a strict Content Security Policy.
+- Only the app's own files load. Every other request is cancelled, and new windows, navigation, webviews and
+  permission requests are refused.
+- Everything the harness returns, including agent output and pages the crawler read, is shown as text and never
+  as HTML.
+- The terminal IPC answers only the app's own window, and its shell starts only in a folder that exists.
+
+## Fonts
+
+The text font is [Inter](https://github.com/rsms/inter), and headings, numbers, file names and agent output use
+[JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), the IntelliJ font. Both are in `renderer/fonts/` under
+the SIL Open Font License. The licence files are next to the fonts.
+
+The Claude and OpenAI marks in `renderer/img/` are from Microsoft's [codicons](https://github.com/microsoft/vscode-codicons)
+(CC BY 4.0), unchanged; `renderer/img/CREDITS.txt` has the details. The marks are trademarks of Anthropic and
+OpenAI, and the app uses them only to say which agent a role runs.
+
+## Tests
+
+```powershell
+node --test app/test/
+```
+
+The tests drive the backend in demo mode: setup fixes, a new story through web research, requirements, refusals,
+sign-off, the developer and the tester, and stopping a role. They also cover the output feed. The root `npm test`
+runs them with the rest of the repository's tests.

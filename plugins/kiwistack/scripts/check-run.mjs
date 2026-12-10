@@ -74,6 +74,28 @@ export function requirementsProblems(text, { decisions = '', recon = '' } = {}) 
   return problems;
 }
 
+/**
+ * Problems with a split run's acceptance criteria (roles/README.md): signed off by a person, tested by the tester
+ * (tests.md), and each one with a passing acceptance test in qa.md "## ATF", or fixed or accepted in fixes.md.
+ */
+export function acceptanceProblems(text, { qa = '', tests = null, fixes = '' } = {}) {
+  const problems = [];
+  if (!/^Signed off:[^\n]*\S[^\n]*\d{4}-\d{2}-\d{2}/m.test(text)) problems.push('acceptance.md is not signed off: its "Signed off:" line needs a name and a date.');
+  const ids = [...new Set([...text.matchAll(/^### (AC\d+)\b/gm)].map((m) => m[1]))];
+  if (!ids.length) problems.push('acceptance.md has no criteria ("### AC1 ...").');
+  if (tests === null) problems.push('Missing tests.md: no record of the tester\'s acceptance tests.');
+  const atf = sectionOf(qa, '## ATF').split('\n');
+  for (const id of ids) {
+    const line = atf.find((l) => new RegExp(`\\b${id}\\b`).test(l));
+    const passed = line && /\bpass(ed|es)?\b/i.test(line) && !/\b(fail(ed|s)?|not run|unverified|skipped)\b/i.test(line);
+    if (!line) problems.push(`qa.md "## ATF" has no result for ${id}.`);
+    else if (!passed && !new RegExp(`\\b${id}\\b[^\\n]*\\b(accept|fixed)`, 'i').test(fixes)) {
+      problems.push(`${id} has no passing acceptance test, and fixes.md neither fixes nor accepts it.`);
+    }
+  }
+  return problems;
+}
+
 export function checkRun(dir) {
   const problems = [];
   const read = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : null);
@@ -85,17 +107,21 @@ export function checkRun(dir) {
     if (!text.trim()) problems.push(`${file} is empty.`);
     for (const s of sections) if (!text.includes(s)) problems.push(`${file} has no "${s}" section.`);
   }
-  if (!read('spec.json') && !read('design.md')) problems.push('Missing spec.json or design.md: nothing records what was designed.');
+  // A run from the role split (roles/README.md) carries acceptance.md, and builds a page only when it has a design.
+  const split = read('acceptance.md') !== null;
+  const page = Boolean(read('spec.json') || read('design.md'));
+  if (!page && !split) problems.push('Missing spec.json or design.md: nothing records what was designed.');
 
   problems.push(...requirementsProblems(read('requirements.md'), { decisions: read('decisions.md') || '', recon: read('recon.md') || '' }));
 
   const files = readdirSync(dir);
-  if (!files.some((f) => /\.(png|jpe?g)$/i.test(f))) problems.push('No screenshot in the run folder: the page was never shown to have rendered.');
+  if ((page || !split) && !files.some((f) => /\.(png|jpe?g)$/i.test(f))) problems.push('No screenshot in the run folder: the page was never shown to have rendered.');
 
   const qa = read('qa.md') || '';
   const countsBlock = (qa.split('## Counts')[1] || '').split('\n## ')[0];
   const rows = countsBlock.split('\n').filter((l) => /^\|/.test(l) && !/^\|\s*-/.test(l));
-  if (rows.length < 2) problems.push('qa.md "## Counts" has no table rows: no number was checked against the instance.');
+  if ((page || !split) && rows.length < 2) problems.push('qa.md "## Counts" has no table rows: no number was checked against the instance.');
+  if (split) problems.push(...acceptanceProblems(read('acceptance.md'), { qa, tests: read('tests.md'), fixes: read('fixes.md') || '' }));
   const mismatched = rows.filter((l) => /\b(mismatch|no|fail|wrong)\b/i.test(l.split('|').slice(-2).join('|')));
   if (mismatched.length && !/accept|fixed/i.test(read('fixes.md') || '')) {
     problems.push(`qa.md reports ${mismatched.length} count mismatch(es) that fixes.md neither fixes nor accepts.`);
@@ -114,9 +140,11 @@ export function checkRun(dir) {
   const goal = read('goal.md') || '';
   if (goal && !STARTED.test(goal)) problems.push('goal.md has no "Started (UTC): YYYY-MM-DD HH:MM:SS" line, so the capture audit has no start time.');
   const updateSet = sectionOf(qa, '## Update set');
-  const audit = updateSet.match(/Capture audit:\s*(ALL_CAPTURED|UNCAPTURED)/);
-  if (!audit) problems.push('qa.md "## Update set" has no "Capture audit:" line: nobody checked that every change landed in the update set.');
-  else if (audit[1] === 'UNCAPTURED' && !/uncaptured[\s\S]*\b(accept|fixed|re-?captured|other run)/i.test(read('fixes.md') || '')) {
+  // A split run installs Fluent through the SDK, so it may report a source audit instead: every changed record is in
+  // build.md or in the kiwi/ update set it names.
+  const audit = updateSet.match(/Capture audit:\s*(ALL_CAPTURED|UNCAPTURED)/) || (split && updateSet.match(/Source audit:\s*(ALL_IN_SOURCE|NOT_IN_SOURCE)/));
+  if (!audit) problems.push(`qa.md "## Update set" has no "Capture audit:"${split ? ' or "Source audit:"' : ''} line: nobody checked that every change landed in the update set.`);
+  else if (/^(UNCAPTURED|NOT_IN_SOURCE)$/.test(audit[1]) && !/(uncaptured|not in source)[\s\S]*\b(accept|fixed|re-?captured|other run)/i.test(read('fixes.md') || '')) {
     problems.push('The capture audit found records outside the update set, and fixes.md neither fixes nor accounts for them.');
   }
 

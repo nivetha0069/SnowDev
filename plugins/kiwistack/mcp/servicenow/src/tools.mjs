@@ -54,7 +54,8 @@ export async function captureAudit(client, { scopeId, updateSetId, since, until,
   });
   const updateName = (r) => r.sys_update_name || `${r.sys_class_name}_${r.sys_id}`;
   const inSet = new Set();
-  for (const part of chunks(changed.map(updateName), 50)) {
+  // updateSetId null: no update set to check against (SDK installs); every change is listed for the caller to compare.
+  for (const part of updateSetId ? chunks(changed.map(updateName), 50) : []) {
     const rows = await client.query('sys_update_xml', { query: `update_set=${updateSetId}^nameIN${part.join(',')}`, fields: 'name', limit: 1000 });
     for (const r of rows) inSet.add(r.name);
   }
@@ -85,10 +86,12 @@ export async function captureAudit(client, { scopeId, updateSetId, since, until,
     until: until || null,
     changed: changed.length,
     captured: changed.length - uncaptured.length,
-    verdict: uncaptured.length ? 'UNCAPTURED' : 'ALL_CAPTURED',
+    verdict: !updateSetId ? 'LISTED' : uncaptured.length ? 'UNCAPTURED' : 'ALL_CAPTURED',
     uncaptured,
     ...(changed.length >= limit ? { truncated: true, warning: `Hit the ${limit}-record limit: narrow since/until and run again.` } : {}),
-    ...(uncaptured.length
+    ...(!updateSetId
+      ? { next_step: 'No update set was checked. Compare each record with the source (build.md "## Built") and with any kiwi/ update set it names; a record in neither changed outside the source.' }
+      : uncaptured.length
       ? {
           next_step:
             'Each uncaptured record is either this run\'s work that will not move with the update set (report it: re-capture it or ship it another way, with the user), ' +
@@ -286,6 +289,7 @@ export const TOOLS = [
         sys_id: { type: 'string', description: 'For set_current, contents or capture_audit. Defaults to the current update set.' },
         since: { type: 'string', description: 'For capture_audit: run start, UTC, "YYYY-MM-DD HH:MM:SS" (goal.md records it).' },
         until: { type: 'string', description: 'For capture_audit: optional end, same format.' },
+        no_update_set: { type: 'boolean', description: 'For capture_audit on work installed through the SDK, which has no kiwi/ update set: list every changed record, each with any update set it went to, to compare with the source.' },
       },
     },
     async handler(a, { instance, client, guard }) {
@@ -332,8 +336,12 @@ export const TOOLS = [
         if (!SN_DATETIME.test(a.since || '')) throw new GuardError('BAD_INPUT', 'capture_audit needs since as UTC "YYYY-MM-DD HH:MM:SS" (the run start in goal.md).');
         if (a.until && !SN_DATETIME.test(a.until)) throw new GuardError('BAD_INPUT', 'until must be UTC "YYYY-MM-DD HH:MM:SS".');
         if (a.sys_id) assertSysId(a.sys_id);
+        if (a.no_update_set === true) {
+          if (a.sys_id) throw new GuardError('BAD_INPUT', 'Give sys_id or no_update_set, not both.');
+          return captureAudit(client, { scopeId: await guard.scopeId(), updateSetId: null, since: a.since, until: a.until });
+        }
         const id = a.sys_id || (await guard.currentUpdateSet())?.sys_id;
-        if (!id) throw new GuardError('NO_UPDATE_SET', 'No update set given and none is current.');
+        if (!id) throw new GuardError('NO_UPDATE_SET', 'No update set given and none is current. For work installed through the SDK, pass no_update_set: true.');
         return captureAudit(client, { scopeId: await guard.scopeId(), updateSetId: id, since: a.since, until: a.until });
       }
       throw new GuardError('BAD_INPUT', `Unknown action ${a.action}.`);

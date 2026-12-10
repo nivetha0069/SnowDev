@@ -1,0 +1,24 @@
+{
+  "name": "snowdev-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Stott desktop app: runs stories through the role sandboxes with the harness, for people who don't use a terminal.",
+  "license": "MIT",
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "demo": "electron . --demo",
+    "screenshots": "electron . --screenshot screenshots",
+    "package:win": "node tools/package-win.mjs",
+    "test": "node --test test/"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0"
+  },
+  "dependencies": {
+    "node-pty": "^1.1.0"
+  }
+}

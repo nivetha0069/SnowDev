@@ -1,0 +1,358 @@
+// Stott desktop app, main process. All logic is the harness's (harness/API.md); this file opens the window, keeps
+// the renderer locked down, and passes calls over IPC to src/backend.mjs.
+//
+//   electron .                   the real harness, on this machine's settings
+//   electron . --demo            demo mode: a temporary home and app repo, and a fake sbx (src/demo.mjs)
+//   electron . --screenshot DIR  demo mode, capture every screen into DIR as PNG, then quit
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, session, shell } from 'electron';
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createBackend } from './src/backend.mjs';
+import { SCREENSHOT_STEPS } from './src/screenshot-steps.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const INDEX = join(HERE, 'renderer', 'index.html');
+// The window and taskbar icon: Stott's mark on its tile (icons/, made from icons/icon.svg).
+const ICON = join(HERE, 'icons', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
+
+function parseArgs(argv) {
+  const out = { demo: false, screenshot: null };
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--demo') out.demo = true;
+    else if (argv[i] === '--screenshot') out.screenshot = argv[++i] || 'screenshots';
+    else if (argv[i].startsWith('--screenshot=')) out.screenshot = argv[i].slice('--screenshot='.length);
+  }
+  if (out.screenshot) {
+    // npm runs workspace scripts from app/; a relative folder means relative to where the person typed the command.
+    out.screenshot = resolve(process.env.INIT_CWD || process.cwd(), out.screenshot);
+    out.demo = true;
+  }
+  return out;
+}
+
+const args = parseArgs(process.argv.slice(1));
+
+// ---- preferences: the demo toggle lives here, not in harness.json, whose keys the harness checks ------------------
+
+const prefsFile = () => join(app.getPath('userData'), 'prefs.json');
+function readPrefs() {
+  try { return JSON.parse(readFileSync(prefsFile(), 'utf8')); } catch { return {}; }
+}
+function writePrefs(p) {
+  mkdirSync(dirname(prefsFile()), { recursive: true });
+  writeFileSync(prefsFile(), JSON.stringify({ ...readPrefs(), ...p }, null, 2));
+}
+
+// Light, dark or the system's choice. Chromium then reports it as prefers-color-scheme, and the title bar follows.
+const THEMES = ['system', 'light', 'dark'];
+const pageColour = () => (nativeTheme.shouldUseDarkColors ? '#07050c' : '#ffffff');
+
+// ---- backend -----------------------------------------------------------------------------------------------------
+
+let win = null;
+let backend = null;
+let ready = null;
+const send = (event, payload) => { if (win && !win.isDestroyed()) win.webContents.send(event, payload); };
+
+function startBackend(demo) {
+  ready = (async () => {
+    if (backend) await backend.close();
+    backend = null;
+    backend = await createBackend({ demo, send, demoOptions: args.screenshot ? { delay: 350 } : {} });
+    return backend;
+  })();
+  return ready;
+}
+
+const wrap = (fn) => async (_e, ...a) => {
+  try {
+    return await fn(await ready, ...a);
+  } catch (e) {
+    return { ok: false, code: e?.code || 'ERROR', message: e?.message || String(e) };
+  }
+};
+const ok = (value) => ({ ok: true, value });
+
+ipcMain.handle('info', wrap(async (b) => ok({
+  demo: b.demo,
+  demoBase: b.demoBase,
+  demoForced: args.demo,
+  features: { ...b.features, pty: Boolean(ptyLib) },
+  theme: nativeTheme.themeSource,
+  screenshot: Boolean(args.screenshot),
+  version: app.getVersion(),
+  platform: process.platform,
+})));
+ipcMain.handle('harness', wrap((b, name, callArgs) => b.call(String(name), Array.isArray(callArgs) ? callArgs : [])));
+ipcMain.handle('start-role', wrap((b, slug, role, opts) => b.startRole(String(slug), String(role), { agent: typeof opts?.agent === 'string' ? opts.agent : null })));
+ipcMain.handle('stop-role', wrap((b, slug, role) => b.stopRole(String(slug), String(role))));
+ipcMain.handle('role-sessions', wrap(async (b, slug) => ok(b.roleSessions(String(slug)))));
+ipcMain.handle('set-demo', wrap(async (b, on) => {
+  if (args.demo) return { ok: false, code: 'DEMO_FORCED', message: 'The app was started with --demo, so demo mode stays on until you restart it without that.' };
+  if (b.runningCount() && Boolean(on) !== b.demo) return { ok: false, code: 'ROLES_RUNNING', message: 'Stop the roles that are running first.' };
+  writePrefs({ demo: Boolean(on) });
+  await startBackend(Boolean(on));
+  setTimeout(() => win?.webContents.reload(), 50);
+  return ok(Boolean(on));
+}));
+ipcMain.handle('set-theme', wrap(async (_b, theme) => {
+  if (!THEMES.includes(theme)) return { ok: false, code: 'BAD_THEME', message: `The theme is one of ${THEMES.join(', ')}.` };
+  nativeTheme.themeSource = theme;
+  if (!args.screenshot) writePrefs({ theme });
+  win?.setBackgroundColor(pageColour());
+  return ok(theme);
+}));
+ipcMain.handle('pick-folder', wrap(async (_b, opts = {}) => {
+  const start = typeof opts.defaultPath === 'string' && existsSync(opts.defaultPath) ? opts.defaultPath : undefined;
+  const r = await dialog.showOpenDialog(win, { title: String(opts.title || 'Choose a folder'), defaultPath: start, properties: ['openDirectory', 'createDirectory'] });
+  return ok(r.canceled ? null : r.filePaths[0]);
+}));
+ipcMain.handle('open-story-file', wrap(async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Open a story', properties: ['openFile'],
+    filters: [{ name: 'Stories', extensions: ['md', 'txt'] }, { name: 'All files', extensions: ['*'] }],
+  });
+  if (r.canceled) return ok(null);
+  const file = r.filePaths[0];
+  if (statSync(file).size > 2 * 1024 * 1024) return { ok: false, code: 'TOO_BIG', message: 'That file is over 2 MB; a story should be much shorter.' };
+  return ok({ name: file.split(/[\\/]/).pop(), text: readFileSync(file, 'utf8') });
+}));
+ipcMain.handle('copy-text', wrap(async (_b, text) => { clipboard.writeText(String(text).slice(0, 10_000)); return ok(true); }));
+ipcMain.handle('show-folder', wrap(async (_b, path) => {
+  if (typeof path !== 'string' || !existsSync(path) || !statSync(path).isDirectory()) return { ok: false, code: 'NO_FOLDER', message: "That folder doesn't exist." };
+  const err = await shell.openPath(path);
+  return err ? { ok: false, code: 'OPEN_FAILED', message: err } : ok(true);
+}));
+
+/** Starts a program apart from the app; a failure to start is logged, never thrown into the main process. */
+function launch(cmd, argv, opts) {
+  const child = spawn(cmd, argv, opts);
+  child.on('error', (e) => console.error(`Couldn't start ${cmd}: ${e.message}`));
+  child.unref();
+}
+
+/**
+ * A terminal of the person's own, in a folder: Windows Terminal when it is there, else a PowerShell window. It is a
+ * real console, so interactive commands work (sbx exec -it, codex login --device-auth, now-sdk install), and it runs
+ * with the person's own rights, apart from the app.
+ */
+function openTerminal(dir, { dashboard = false } = {}) {
+  const opts = { cwd: dir, detached: true, stdio: 'ignore' };
+  // dashboard: the window opens on the Docker Sandboxes dashboard (sbx tui), and leaves its shell open after it.
+  const ps = ['powershell.exe', '-NoExit', '-NoLogo', ...(dashboard ? ['-Command', 'sbx tui'] : [])];
+  if (process.platform === 'win32') {
+    // wt.exe is an app execution alias, which existsSync can't see: look for it in its folder's listing instead.
+    const apps = join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WindowsApps');
+    let hasWt = false;
+    try { hasWt = readdirSync(apps).some((n) => n.toLowerCase() === 'wt.exe'); } catch { /* no WindowsApps folder */ }
+    if (hasWt) {
+      launch(join(apps, 'wt.exe'), ['-w', 'new', '-d', dir, ...(dashboard ? ps : [])], opts);
+    } else {
+      // start gives PowerShell a console window of its own; spawned directly it would find no input and exit.
+      // dir is a folder that exists, and a Windows path holds no quote marks, so quoting it is enough.
+      launch(process.env.ComSpec || 'cmd.exe', ['/d', '/c', `start "Stott" /D "${dir}" ${ps.join(' ')}`],
+        { ...opts, windowsVerbatimArguments: true });
+    }
+  } else if (process.platform === 'darwin') {
+    launch('open', ['-a', 'Terminal', dir], opts);
+  } else {
+    launch('x-terminal-emulator', [], opts);
+  }
+}
+// ---- the terminal in the app ---------------------------------------------------------------------------------------
+// A real pseudo-terminal (node-pty, on Windows ConPTY) running the person's shell in a folder they chose, so
+// interactive commands work in the app: sbx exec -it, codex login --device-auth, now-sdk install. It runs with the
+// person's own rights, like any terminal. Without node-pty the app offers only the terminal in its own window.
+
+let ptyLib = null;
+try { ptyLib = createRequire(import.meta.url)('node-pty'); } catch { /* no in-app terminal */ }
+const terms = new Map();
+let nextTerm = 1;
+const fromWindow = (e) => win && e.sender === win.webContents;
+const size = (n, max) => Math.max(2, Math.min(max, Math.floor(Number(n)) || 0));
+const ownWindow = (fn) => (e, ...a) => (fromWindow(e) ? fn(e, ...a)
+  : { ok: false, code: 'NOT_ALLOWED', message: 'Only the Stott window can use its terminals.' });
+
+ipcMain.handle('term-open', ownWindow(wrap(async (_b, dir, cols, rows) => {
+  if (!ptyLib) return { ok: false, code: 'NO_PTY', message: 'This copy of Stott has no terminal of its own; open one in a new window instead.' };
+  if (typeof dir !== 'string' || !existsSync(dir) || !statSync(dir).isDirectory()) return { ok: false, code: 'NO_FOLDER', message: "That folder doesn't exist." };
+  const shell = process.platform === 'win32' ? 'powershell.exe' : process.env.SHELL || '/bin/bash';
+  const p = ptyLib.spawn(shell, process.platform === 'win32' ? ['-NoLogo'] : [], {
+    name: 'xterm-256color', cols: size(cols, 500), rows: size(rows, 200), cwd: dir, env: process.env,
+  });
+  const id = nextTerm++;
+  terms.set(id, p);
+  p.onData((data) => { if (!win?.isDestroyed()) win?.webContents.send('term', { id, type: 'data', data }); });
+  p.onExit(({ exitCode }) => {
+    terms.delete(id);
+    if (!win?.isDestroyed()) win?.webContents.send('term', { id, type: 'exit', code: exitCode });
+  });
+  return ok({ id, shell, dir });
+})));
+ipcMain.on('term-write', (e, id, data) => { if (fromWindow(e)) terms.get(id)?.write(String(data)); });
+ipcMain.on('term-resize', (e, id, cols, rows) => {
+  if (!fromWindow(e)) return;
+  try { terms.get(id)?.resize(size(cols, 500), size(rows, 200)); } catch { /* it has just exited */ }
+});
+ipcMain.handle('term-close', ownWindow(wrap(async (_b, id) => {
+  const p = terms.get(id);
+  if (p) { terms.delete(id); try { p.kill(); } catch { /* already gone */ } }
+  return ok(true);
+})));
+const closeTerminals = () => { for (const p of terms.values()) { try { p.kill(); } catch { /* already gone */ } } terms.clear(); };
+
+ipcMain.handle('open-terminal', wrap(async (_b, path, dashboard) => {
+  if (typeof path !== 'string' || !existsSync(path) || !statSync(path).isDirectory()) return { ok: false, code: 'NO_FOLDER', message: "That folder doesn't exist." };
+  if (args.screenshot) return ok(true);
+  try { openTerminal(path, { dashboard: dashboard === true }); } catch (e) { return { ok: false, code: 'OPEN_FAILED', message: `The terminal didn't open: ${e.message}` }; }
+  return ok(true);
+}));
+
+// ---- window and lockdown -----------------------------------------------------------------------------------------
+
+function lockDown() {
+  // No remote content: only the app's own files load.
+  session.defaultSession.webRequest.onBeforeRequest((details, cb) => {
+    cb({ cancel: !/^(file|devtools):/i.test(details.url) });
+  });
+  session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+  app.on('web-contents-created', (_e, contents) => {
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    contents.on('will-navigate', (e, url) => { if (url !== pathToFileURL(INDEX).href) e.preventDefault(); });
+    contents.on('will-attach-webview', (e) => e.preventDefault());
+  });
+}
+
+function createWindow() {
+  // 1280 by 860, or the screen's work area if that is smaller; screenshots keep the full size.
+  const area = args.screenshot ? { width: 1280, height: 860 } : screen.getPrimaryDisplay().workAreaSize;
+  win = new BrowserWindow({
+    width: Math.min(1280, area.width),
+    height: Math.min(860, area.height),
+    minWidth: 980,
+    minHeight: 640,
+    title: 'Stott',
+    icon: ICON,
+    backgroundColor: pageColour(),
+    show: false,
+    webPreferences: {
+      preload: join(HERE, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      spellcheck: true,
+      // Screenshots: keep drawing even when the window is behind others, so each capture shows the new state.
+      backgroundThrottling: !args.screenshot,
+    },
+  });
+  // Started by a hidden process (the installer), Windows may open the window minimized: bring it up.
+  win.once('ready-to-show', () => { win.show(); if (win.isMinimized()) win.restore(); });
+  // A reloaded page has lost its terminals' screens: end their shells rather than leave them running unseen.
+  win.webContents.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) closeTerminals(); });
+  win.loadFile(INDEX);
+  return win;
+}
+
+function menu() {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: 'File', submenu: [{ role: 'quit', label: 'Quit Stott' }] },
+    { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
+    { label: 'View', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] },
+  ]));
+}
+
+// ---- screenshot mode ---------------------------------------------------------------------------------------------
+
+async function runScreenshots(dir) {
+  const errors = [];
+  win.webContents.on('console-message', (e) => {
+    if (e.level === 'error') errors.push(`${e.message} (${e.sourceId}:${e.lineNumber})`);
+  });
+  win.webContents.on('render-process-gone', (_e, d) => errors.push(`renderer gone: ${d.reason}`));
+  await new Promise((r) => (win.webContents.isLoading() ? win.webContents.once('did-finish-load', r) : r()));
+  mkdirSync(dir, { recursive: true });
+  const waitFor = (name) => new Promise((res, rej) => {
+    const timer = setTimeout(() => rej(new Error(`screen ${name} never said it was ready`)), 60_000);
+    const listener = (_e, msg) => {
+      if (msg?.name !== name) return;
+      clearTimeout(timer);
+      ipcMain.removeListener('screenshot-ready', listener);
+      if (msg.error) rej(new Error(`${name}: ${msg.error}`));
+      else res();
+    };
+    ipcMain.on('screenshot-ready', listener);
+  });
+  for (const step of SCREENSHOT_STEPS) {
+    const done = waitFor(step.name);
+    win.webContents.send('screenshot-step', step);
+    try {
+      await done;
+    } catch (e) {
+      // Keep what the screen showed, to see why it never got ready.
+      writeFileSync(join(dir, `failed-${step.name}.png`), (await win.webContents.capturePage()).toPNG());
+      throw e;
+    }
+    await new Promise((r) => setTimeout(r, 400));
+    win.webContents.invalidate();
+    await new Promise((r) => setTimeout(r, 120));
+    const img = await win.webContents.capturePage();
+    if (img.isEmpty()) throw new Error(`${step.name}: the capture is empty`);
+    writeFileSync(join(dir, `${step.name}.png`), img.toPNG());
+    console.log(`saved ${step.name}.png`);
+  }
+  if (errors.length) throw new Error(`console errors:\n${errors.join('\n')}`);
+}
+
+// ---- lifecycle ---------------------------------------------------------------------------------------------------
+
+if (!args.screenshot && !app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+
+app.whenReady().then(async () => {
+  lockDown();
+  menu();
+  // Screenshots start light whatever this computer uses; the dark ones switch on their own.
+  const theme = args.screenshot ? 'light' : readPrefs().theme;
+  nativeTheme.themeSource = THEMES.includes(theme) ? theme : 'dark';
+  const demo = args.demo || Boolean(readPrefs().demo);
+  startBackend(demo).catch((e) => {
+    dialog.showErrorBox('Stott could not start', e?.stack || String(e));
+    app.exit(1);
+  });
+  createWindow();
+  if (args.screenshot) {
+    try {
+      await ready;
+      await runScreenshots(args.screenshot);
+      await backend?.close();
+      app.exit(0);
+    } catch (e) {
+      console.error(e?.stack || String(e));
+      await backend?.close().catch(() => {});
+      app.exit(1);
+    }
+  }
+});
+
+let quitting = false;
+app.on('before-quit', async (e) => {
+  if (quitting || !backend) return;
+  e.preventDefault();
+  if (backend.runningCount() && !backend.demo && win) {
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question', buttons: ['Stop them and quit', 'Keep working'], defaultId: 1, cancelId: 1,
+      message: `${backend.runningCount()} role(s) are still running.`,
+      detail: 'Quitting stops their sandboxes. Nothing they have not finished is committed.',
+    });
+    if (response === 1) return;
+  }
+  quitting = true;
+  closeTerminals();
+  await backend.close().catch(() => {});
+  app.quit();
+});
+app.on('window-all-closed', () => app.quit());

@@ -6,6 +6,7 @@ import { loadConfig, resolveInstance } from './config.mjs';
 import { TokenProvider } from './auth.mjs';
 import { SnClient } from './client.mjs';
 import { Guard } from './guard.mjs';
+import { toolsFor, checkCall, confineFiles } from './modes.mjs';
 
 export const SERVER_INFO = { name: 'kiwistack-servicenow', version: '0.5.0' };
 const DEFAULT_PROTOCOL = '2025-06-18';
@@ -26,15 +27,19 @@ export function defaultContextFactory({ env = process.env, fetchImpl = globalThi
   };
 }
 
-export function createServer({ contextFor = defaultContextFactory(), tools = TOOLS } = {}) {
+export function createServer({ contextFor = defaultContextFactory(), tools: allTools = TOOLS, mode = 'full', files = {} } = {}) {
+  const tools = toolsFor(mode, allTools);
   const byName = new Map(tools.map((t) => [t.name, t]));
+  const known = new Set(allTools.map((t) => t.name));
 
   async function callTool(name, args) {
     const tool = byName.get(name);
-    if (!tool) return { content: [{ type: 'text', text: `Unknown tool ${name}.` }], isError: true };
+    if (!tool && !known.has(name)) return { content: [{ type: 'text', text: `Unknown tool ${name}.` }], isError: true };
     try {
-      const ctx = contextFor(args?.instance);
-      const result = await tool.handler(args || {}, ctx);
+      checkCall(mode, name, args, byName);
+      const confined = confineFiles(mode, args, files);
+      const ctx = contextFor(confined?.instance);
+      const result = await tool.handler(confined || {}, ctx);
       return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
     } catch (e) {
       const err = /** @type {any} */ (e);
@@ -60,7 +65,9 @@ export function createServer({ contextFor = defaultContextFactory(), tools = TOO
           protocolVersion: params?.protocolVersion || DEFAULT_PROTOCOL,
           capabilities: { tools: { listChanged: false } },
           serverInfo: SERVER_INFO,
-          instructions: 'Guarded ServiceNow access for kiwistack. Start with sn_instance_info. Every metadata write needs a current kiwi/ update set.',
+          instructions:
+            'Guarded ServiceNow access for kiwistack. Start with sn_instance_info. Every metadata write needs a current kiwi/ update set.' +
+            (mode === 'full' ? '' : ` This server runs in ${mode} mode (see roles/README.md): tools outside it are not offered, and nothing can be approved from here.`),
         });
       case 'ping':
         return reply({});

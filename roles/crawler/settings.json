@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash",
+      "NotebookEdit",
+      "mcp__firecrawl__firecrawl_crawl",
+      "mcp__firecrawl__firecrawl_check_crawl_status",
+      "mcp__firecrawl__firecrawl_map",
+      "mcp__firecrawl__firecrawl_extract",
+      "mcp__firecrawl__firecrawl_agent",
+      "mcp__firecrawl__firecrawl_deep_research",
+      "mcp__firecrawl__firecrawl_generate_llmstxt"
+    ]
+  }
+}
