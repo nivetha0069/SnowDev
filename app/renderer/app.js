@@ -192,7 +192,8 @@ function navItems() {
   $nav.replaceChildren(
     item('01', 'Setup check', { name: 'setup' }, r === 'setup'),
     item('02', 'New story', { name: 'new' }, r === 'new'),
-    item('03', 'Stories', { name: 'stories' }, r === 'stories' || r === 'run', live ? `${live} running` : state.runCount, live ? 'live' : null),
+    item('03', 'New scope', { name: 'scope' }, r === 'scope'),
+    item('04', 'Stories', { name: 'stories' }, r === 'stories' || r === 'run', live ? `${live} running` : state.runCount, live ? 'live' : null),
     h('li.nav-sep', { 'aria-hidden': 'true' }),
     item('', 'Settings', { name: 'settings' }, r === 'settings'),
   );
@@ -208,7 +209,7 @@ async function render() {
   const page = h('div.page');
   $main.replaceChildren(page);
   $main.scrollTop = 0;
-  const views = { setup: viewSetup, settings: viewSettings, new: viewNew, stories: viewStories, run: viewRun };
+  const views = { setup: viewSetup, settings: viewSettings, new: viewNew, scope: viewScope, stories: viewStories, run: viewRun };
   try {
     await (views[state.route.name] || viewSetup)(page, state.route);
   } catch (e) {
@@ -391,7 +392,9 @@ async function viewSettings(page) {
 // ---- 2. new story ------------------------------------------------------------------------------------------------
 
 async function viewNew(page) {
-  page.append(title('Step one', 'New', 'story'), h('p.lead', 'Paste the user story as you received it. Stott keeps it word for word, gives it its own branch in the app repository, and walks you through the rest.'));
+  page.append(title('Step one', 'New', 'story'), h('p.lead', 'Paste the user story as you received it. Stott keeps it word for word, gives it its own branch in the app repository, and walks you through the rest.'),
+    h('p.muted', 'Starting from a whole scope document instead (a BRD, runbook or statement of work)? ',
+      h('button.link', { type: 'button', onclick: () => go({ name: 'scope' }) }, 'Give Stott a scope.md'), '.'));
   const titleInput = h('input', { type: 'text', id: 'story-title', placeholder: 'Taken from the first line if you leave it empty' });
   const story = h('textarea', { id: 'story-text', rows: 9, placeholder: 'As a … I want … so that …\n\nAdd any links the story mentions: the crawler reads them.' });
   const crawl = h('input', { type: 'checkbox', checked: true, id: 'story-crawl' });
@@ -400,45 +403,15 @@ async function viewNew(page) {
   const open = h('button.btn', { type: 'button', onclick: async () => {
     try {
       const f = await api.openStoryFile();
-      if (f) { story.value = f.text; fileName = f.name; fileNote.textContent = `Loaded ${f.name}.`; }
+      if (f) { story.value = f.text; fileNote.textContent = `Loaded ${f.name}.`; }
     } catch (e) { status.replaceChildren(msg('bad', 'The file could not be opened', e.message)); }
   } }, 'Open a file…');
 
-  // A scope document (BRD, runbook, statement of work) can stand in for the story, when the harness takes one.
-  const canScope = Boolean(state.info?.features?.scope);
-  let kind = 'story';
-  let fileName = null;
-  const storyLabel = h('span.field-label', 'The story');
-  const storyHelp = h('span.field-help', 'Or open a TASK.md or text file.');
-  const crawlRow = h('div');
-  const kindRow = canScope ? h('div.choices.kinds', { role: 'radiogroup', 'aria-label': 'What you are starting from' },
-    [['story', 'A story', 'One user story, pasted or from a TASK.md.'], ['scope', 'A scope document', 'A BRD, runbook or statement of work. The requirements role splits it into stories.']].map(([id, label, help]) => {
-      const input = h('input', { type: 'radio', name: 'run-kind', id: `kind-${id}`, value: id, checked: id === 'story' ? true : null });
-      input.addEventListener('change', () => { if (input.checked) setKind(id); });
-      return h('label.choice', { for: `kind-${id}`, 'data-kind': id }, input, h('span', h('strong', label), h('span.field-help', help)));
-    })) : null;
-  function setKind(k) {
-    kind = k;
-    storyLabel.textContent = k === 'scope' ? 'The scope document' : 'The story';
-    storyHelp.textContent = k === 'scope' ? 'Paste it, or open a .md or .txt file. It is saved as scope.md in the run.' : 'Or open a TASK.md or text file.';
-    story.placeholder = k === 'scope' ? '# Contract management\n\nPaste the BRD, runbook or statement of work…' : 'As a … I want … so that …\n\nAdd any links the story mentions: the crawler reads them.';
-    titleInput.placeholder = k === 'scope' ? 'Taken from the document\'s first heading or file name if you leave it empty' : 'Taken from the first line if you leave it empty';
-    crawlRow.hidden = k === 'scope';
-    startLabel();
-  }
-  const startLabel = () => { start.textContent = kind === 'scope' ? 'Start the run' : 'Start the story'; };
-
   const start = actionButton('Start the story', 'Starting…', 'primary', async () => {
     status.replaceChildren();
-    if (!story.value.trim()) { status.replaceChildren(msg('bad', null, kind === 'scope' ? 'Paste the scope document or open its file first.' : 'Paste the story first.')); story.focus(); return; }
+    if (!story.value.trim()) { status.replaceChildren(msg('bad', null, 'Paste the story first.')); story.focus(); return; }
     try {
-      let opts = { story: story.value, title: titleInput.value.trim() || undefined, crawl: crawl.checked };
-      if (kind === 'scope') {
-        const heading = /^#[ \t]+(.+)$/m.exec(story.value)?.[1]?.trim();
-        const fromFile = fileName ? fileName.replace(/\.[^.]+$/, '') : null;
-        opts = { story: '', crawl: false, title: titleInput.value.trim() || heading || fromFile || undefined, scope: { name: fileName || 'scope.md', text: story.value } };
-      }
-      const run = await api.createRun(opts);
+      const run = await api.createRun({ story: story.value, title: titleInput.value.trim() || undefined, crawl: crawl.checked });
       await refreshRunCount();
       toast(`"${run.title}" is under way.`);
       await go({ name: 'run', slug: run.slug, tab: run.crawl ? 'brief' : 'overview', fresh: true });
@@ -448,24 +421,109 @@ async function viewNew(page) {
     }
   }, { id: 'story-start' });
 
-  story.addEventListener('input', () => { if (!story.value.trim()) { fileName = null; fileNote.textContent = ''; } });
-  crawlRow.append(h('div', h('br')),
+  story.addEventListener('input', () => { if (!story.value.trim()) fileNote.textContent = ''; });
+  page.append(h('div.card',
+    h('label.field', { for: 'story-title' }, h('span.field-label', 'Short title'), h('span.field-help', 'Optional. It names the run\'s branch and folder.'), titleInput),
+    h('label.field', { for: 'story-text' }, h('span.field-label', 'The story'), h('span.field-help', 'Or open a TASK.md or text file.'), story),
+    h('div.btn-row', open, fileNote),
+    h('div', h('br')),
     h('label.toggle', { for: 'story-crawl' }, crawl, h('span',
       h('strong', 'Search the web first'),
-      h('span.field-help', 'A crawler reads the pages the story links to and the rules behind them, and lists requirements with their sources. You check a short brief before it starts. Turn this off for small fixes.'))));
-  page.append(h('div.card',
-    kindRow,
-    h('label.field', { for: 'story-title' }, h('span.field-label', 'Short title'), h('span.field-help', 'Optional. It names the run\'s branch and folder.'), titleInput),
-    h('label.field', { for: 'story-text' }, storyLabel, storyHelp, story),
-    h('div.btn-row', open, fileNote),
-    crawlRow,
+      h('span.field-help', 'A crawler reads the pages the story links to and the rules behind them, and lists requirements with their sources. You check a short brief before it starts. Turn this off for small fixes.'))),
     h('div', h('br')),
     h('div.btn-row', start),
     status,
   ));
 }
 
-// ---- 3. stories and one run --------------------------------------------------------------------------------------
+// ---- 3. new scope: a whole scope document (scope.md) instead of one story ------------------------------------------
+// Reached from the side bar, the Stories page, the New story page, or by dropping a .md or .txt file anywhere on the
+// window (route.file then carries it in).
+
+const SCOPE_FILE = /\.(md|markdown|txt)$/i;
+
+async function viewScope(page, route) {
+  page.append(title('Step one', 'New', 'scope'), h('p.lead', 'Give Stott a scope document (a BRD, runbook or statement of work) as scope.md. The requirements role splits it into stories, lists what it can\'t build, and you sign each part off as usual. Web research stays off, since a scope document names the client.'));
+  if (!state.info?.features?.scope) {
+    page.append(msg('note', 'This copy of the SnowDev engine can\'t take a scope document yet',
+      'Its harness starts runs from one story only. Update the engine folder (Settings) to a version that takes scope documents, then come back here.',
+      h('button.btn', { type: 'button', onclick: () => go({ name: 'settings' }) }, 'Open Settings')));
+    return;
+  }
+  let fileName = route.file?.name || null;
+  const titleInput = h('input', { type: 'text', id: 'scope-title', placeholder: 'Taken from the document\'s first heading or file name if you leave it empty' });
+  const text = h('textarea', { id: 'scope-text', rows: 12, placeholder: '# Contract management\n\nPaste the BRD, runbook or statement of work…' });
+  const status = h('div');
+  const loaded = h('span.drop-file');
+  const load = (f) => {
+    text.value = f.text;
+    fileName = f.name;
+    loaded.textContent = `${f.name} · ${f.text.split('\n').length} lines`;
+    drop.classList.add('has-file');
+  };
+  const drop = h('button.dropzone', { type: 'button', id: 'scope-drop', onclick: async () => {
+    try {
+      const f = await api.openStoryFile();
+      if (f) load(f);
+    } catch (e) { status.replaceChildren(msg('bad', 'The file could not be opened', e.message)); }
+  } },
+  h('span.drop-big', 'Drop scope.md here'),
+  h('span.drop-small', 'or click to open a .md or .txt file. You can drop it anywhere in Stott, from any screen.'),
+  loaded);
+  if (route.file) load(route.file);
+  text.addEventListener('input', () => { if (!text.value.trim()) { fileName = null; loaded.textContent = ''; drop.classList.remove('has-file'); } });
+
+  const start = actionButton('Start the run', 'Starting…', 'primary', async () => {
+    status.replaceChildren();
+    if (!text.value.trim()) { status.replaceChildren(msg('bad', null, 'Drop, open or paste the scope document first.')); text.focus(); return; }
+    try {
+      const heading = /^#[ \t]+(.+)$/m.exec(text.value)?.[1]?.trim();
+      const fromFile = fileName ? fileName.replace(/\.[^.]+$/, '') : null;
+      const run = await api.createRun({ story: '', crawl: false, title: titleInput.value.trim() || heading || fromFile || undefined, scope: { name: fileName || 'scope.md', text: text.value } });
+      await refreshRunCount();
+      toast(`"${run.title}" is under way.`);
+      await go({ name: 'run', slug: run.slug, tab: 'overview', fresh: true });
+    } catch (e) {
+      const toSettings = e.code === 'NO_APP_REPO' ? h('button.btn', { type: 'button', onclick: () => go({ name: 'settings' }) }, 'Open Settings') : null;
+      status.replaceChildren(msg('bad', 'The run could not start', e.message, toSettings));
+    }
+  }, { id: 'scope-start' });
+
+  page.append(h('div.card',
+    drop,
+    h('label.field', { for: 'scope-title' }, h('span.field-label', 'Short title'), h('span.field-help', 'Optional. It names the run\'s branch and folder.'), titleInput),
+    h('label.field', { for: 'scope-text' }, h('span.field-label', 'The scope document'), h('span.field-help', 'Or paste it here. It is saved word for word as scope.md in the run.'), text),
+    h('div', h('br')),
+    h('div.btn-row', start),
+    status,
+  ));
+}
+
+// A .md or .txt file dropped anywhere on the window opens New scope with it loaded.
+(() => {
+  const veil = h('div.drop-veil', { 'aria-hidden': 'true' }, h('span', h('strong', 'Drop to start from this scope document'), h('span', 'A .md or .txt file: it becomes scope.md in a new run.')));
+  document.body.append(veil);
+  let depth = 0;
+  const files = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  const hide = () => { depth = 0; veil.classList.remove('on'); };
+  addEventListener('dragenter', (e) => { if (!files(e)) return; e.preventDefault(); depth++; veil.classList.add('on'); });
+  addEventListener('dragover', (e) => { if (!files(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  addEventListener('dragleave', (e) => { if (!files(e)) return; if (--depth <= 0) hide(); });
+  addEventListener('drop', async (e) => {
+    if (!files(e)) return;
+    e.preventDefault();
+    hide();
+    const file = e.dataTransfer.files[0];
+    if (!file) return;
+    if (!SCOPE_FILE.test(file.name)) { toast(`${file.name} isn't a .md or .txt file, so it can't be a scope document.`, 'bad'); return; }
+    if (file.size > 2 * 1024 * 1024) { toast(`${file.name} is over 2 MB; a scope document should be much shorter.`, 'bad'); return; }
+    try {
+      await go({ name: 'scope', file: { name: file.name, text: await file.text() } });
+    } catch (err) { toast(`${file.name} could not be read: ${err.message}`, 'bad'); }
+  });
+})();
+
+// ---- 4. stories and one run --------------------------------------------------------------------------------------
 
 function miniSteps(stage) {
   const at = stageIndex(stage);
@@ -488,7 +546,8 @@ function stageChip(stage) {
 async function viewStories(page) {
   const lead = h('p.lead', 'Every story Stott has started, newest first.');
   page.append(h('div.head-row', h('div', title('Stories', ...greeting()), lead),
-    h('button.btn.primary', { type: 'button', onclick: () => go({ name: 'new' }) }, 'New story')));
+    h('div.btn-row', h('button.btn', { type: 'button', onclick: () => go({ name: 'scope' }) }, 'Start from a scope'),
+      h('button.btn.primary', { type: 'button', onclick: () => go({ name: 'new' }) }, 'New story'))));
   let runs;
   try { runs = await api.listRuns(); } catch (e) {
     page.append(msg('bad', 'The stories could not be listed', e.message, h('button.btn', { type: 'button', onclick: () => go({ name: 'settings' }) }, 'Open Settings')));
@@ -497,7 +556,8 @@ async function viewStories(page) {
   state.runCount = runs.length;
   if (!runs.length) {
     page.append(h('div.card.empty', h('h2', 'No stories yet'), h('p', 'Start one from a user story. It takes a minute.'),
-      h('button.btn.primary', { type: 'button', onclick: () => go({ name: 'new' }) }, 'Start a story')));
+      h('div.btn-row', h('button.btn.primary', { type: 'button', onclick: () => go({ name: 'new' }) }, 'Start a story'),
+        h('button.btn', { type: 'button', onclick: () => go({ name: 'scope' }) }, 'Start from a scope'))));
     return;
   }
   const waiting = runs.filter((r) => r.stage === 'criteria').length;

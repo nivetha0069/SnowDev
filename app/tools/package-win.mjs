@@ -15,8 +15,8 @@
 //                                  %LOCALAPPDATA%\Programs\Stott, adds Start menu and desktop shortcuts and an entry
 //                                  in Settings > Apps so it can be removed, then starts Stott.
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -68,6 +68,34 @@ const { devDependencies, scripts, ...runtimePkg } = pkg;
 writeFileSync(join(appOut, 'package.json'), `${JSON.stringify(runtimePkg, null, 2)}\n`);
 step(`bundling the harness from ${HARNESS}`);
 for (const name of ['index.mjs', 'src', 'API.md']) cpSync(join(HARNESS, name), join(res, 'harness', name), { recursive: true });
+// The harness may import files from beside it (such as plugins/kiwistack/scripts/check-run.mjs): bundle each one, and
+// what it imports in turn, at the same place relative to the harness, or the app could not load the harness at all.
+{
+  const repo = dirname(resolve(HARNESS));
+  const seen = new Set();
+  const scripts = (dir) => readdirSync(dir).flatMap((n) => {
+    const f = join(dir, n);
+    return statSync(f).isDirectory() ? scripts(f) : /\.(mjs|js|cjs)$/.test(n) ? [f] : [];
+  });
+  const follow = (file) => {
+    const text = readFileSync(file, 'utf8');
+    for (const [, spec] of text.matchAll(/(?:from\s*|import\s*\(\s*)['"](\.{1,2}\/[^'"]+)['"]/g)) {
+      const target = resolve(dirname(file), spec);
+      if (seen.has(target)) continue;
+      seen.add(target);
+      const inHarness = !relative(resolve(HARNESS), target).startsWith('..');
+      if (inHarness) continue; // already copied with the harness
+      const rel = relative(repo, target);
+      if (rel.startsWith('..') || rel.split(sep)[0] === '') throw new Error(`The harness imports ${spec} from ${file}, outside ${repo}.`);
+      if (!existsSync(target)) throw new Error(`The harness imports ${spec} from ${file}, which doesn't exist.`);
+      mkdirSync(dirname(join(res, rel)), { recursive: true });
+      cpSync(target, join(res, rel));
+      step(`  and ${rel.split(sep).join('/')}, which the harness imports`);
+      follow(target);
+    }
+  };
+  for (const f of [join(HARNESS, 'index.mjs'), ...scripts(join(HARNESS, 'src'))]) follow(f);
+}
 const ROLES = join(HARNESS, '..', 'roles');
 if (!existsSync(ROLES)) throw new Error(`No roles folder beside the harness: ${ROLES}.`);
 step(`bundling the roles from ${ROLES}`);

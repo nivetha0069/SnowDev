@@ -51,7 +51,8 @@ The setup file isn't signed, so Windows SmartScreen may warn the first time; cho
 | --- | --- |
 | Setup check | See what this computer is missing, with a button for each one the harness can fix itself. |
 | Settings | Choose the folders and your name, pick light, dark or the same as Windows, and turn demo mode on or off. |
-| New story | Paste a story or open a TASK.md, give it a title, and choose whether to search the web first. Or start from a scope document (a BRD, runbook or statement of work, pasted or from a .md or .txt file): it is saved as scope.md and the crawl stays off. |
+| New story | Paste a story or open a TASK.md, give it a title, and choose whether to search the web first. |
+| New scope | Give Stott a whole scope document (a BRD, runbook or statement of work) instead of one story: drop or open a .md or .txt file, or paste it. It is saved as scope.md and the crawl stays off. You can also drop the file anywhere on the window, from any screen, or use "Start from a scope" on Stories. It needs an engine (harness) whose createRun takes a scope; an older one says so. |
 | Stories | Every story, with its step (1 to 8) and the ones waiting for you. |
 | Story: Overview | What comes next, the run's files with a viewer, its branches, and the roles that have run. |
 | Story: Crawl brief | Read and edit the brief, then confirm "Checked, nothing private". If a private detail is left in it, the harness refuses and says which. |
