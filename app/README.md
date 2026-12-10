@@ -122,10 +122,13 @@ Both themes use deep purple, black and white, with acid lime for what needs you 
 headings and numbers, flat colour with a coarse sand grain over it, solid cards, flat violet hero cards, and three
 thin sweeping dunes in Barbie pink, flame orange and acid lime along the foot of the window, each fading out below
 its crest, like a year-in-review poster. The dunes drift, swell and lean slowly on their own, each at its own pace;
-only their layers move, so the graphics card does it without redrawing (under 1% of a core). Nothing glows or blurs.
+only their layers move for that, so the graphics card does it without redrawing (under 1% of a core). Nothing glows or blurs.
 
-The screens answer the cursor (`renderer/pointer.js`): the three dunes slide with it at different speeds, the front
-one most, and story rows lean towards it on a hard ledge.
+The screens answer the cursor. The dunes are liquid (`renderer/dunes.js`): as the cursor passes, the crests swell up
+towards it like blobs, wobble back when it leaves, and a click splashes the sand and sends ripples along the crests.
+That only runs while something moves (about 8% of a core with the cursor sweeping, nothing once it settles). The three
+dunes also slide with the cursor at different speeds, the front one most, and story rows lean towards it on a hard
+ledge (`renderer/pointer.js`).
 A running role has a mandarin strip marching along the top of its lane, and a lane that changes state gives a small
 bounce. With reduced motion turned on in Windows the dunes and rows stay still and nothing animates.
 

@@ -481,10 +481,9 @@ details.edit[open] > summary { margin-bottom: 14px; }
 }
 
 /* ==== wrapped =======================================================================================================
-   Colour and sand grain, like a year-in-review poster: no glow, no blur, no shimmer, no glass. Long sweeping dunes in
-   Barbie pink, flame orange and acid lime fill the lower half of the window, slowly reshape and sway on their own,
-   and slide with the cursor; a coarse grain
-   over everything gives the colour its texture. Cards are solid, and story rows lean towards the cursor and stand on a
+   Colour and sand grain, like a year-in-review poster: no glow, no blur, no shimmer, no glass. Three thin dunes in
+   Barbie pink, flame orange and acid lime run along the foot of the window: they drift on their own, slide with the
+   cursor, and their crests are liquid (renderer/dunes.js); a coarse grain over everything gives the colour its texture. Cards are solid, and story rows lean towards the cursor and stand on a
    hard ledge. renderer/pointer.js feeds the cursor in (--px, --py on the page; --tx, --ty on the story row under it). */
 
 :root {
@@ -492,31 +491,26 @@ details.edit[open] > summary { margin-bottom: 14px; }
   --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.72' numOctaves='3' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/><feComponentTransfer><feFuncR type='linear' slope='3' intercept='-1'/><feFuncG type='linear' slope='3' intercept='-1'/><feFuncB type='linear' slope='3' intercept='-1'/></feComponentTransfer></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
   --grain-opacity: 0.3;
   --ledge: var(--p-600);
-  /* the dunes: Barbie pink far back, flame orange, acid lime in front; sparse sweeping ridges in grainy colour that
-     fade out below the crest, with a wind ripple each. They drift, swell and lean on their own (the wrapped section) */
-  --dune-pink: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 1000' preserveAspectRatio='none'><defs><linearGradient id='g' x1='0.15' y1='0' x2='0.55' y2='1'><stop offset='0' stop-color='%23ff8fd0'/><stop offset='0.4' stop-color='%23ff3fa4'/><stop offset='1' stop-color='%23a3105f'/></linearGradient><linearGradient id='f' gradientUnits='userSpaceOnUse' x1='0' y1='650' x2='0' y2='900'><stop offset='0' stop-color='%23fff'/><stop offset='1' stop-color='%23fff' stop-opacity='0'/></linearGradient><mask id='m'><rect x='-200' y='0' width='2000' height='1100' fill='url(%23f)'/></mask></defs><g mask='url(%23m)'><path fill='url(%23g)' d='M-200 760C150 700 470 790 800 740C1060 700 1290 650 1800 665V1100H-200Z'/><path d='M980 715C1180 680 1380 660 1640 668' fill='none' stroke='%23ffffff' stroke-opacity='0.3' stroke-width='3' stroke-linecap='round'/></g></svg>");
-  --dune-orange: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 1000' preserveAspectRatio='none'><defs><linearGradient id='g' x1='0.15' y1='0' x2='0.55' y2='1'><stop offset='0' stop-color='%23ffb36b'/><stop offset='0.4' stop-color='%23ff5a1f'/><stop offset='1' stop-color='%23b33400'/></linearGradient><linearGradient id='f' gradientUnits='userSpaceOnUse' x1='0' y1='770' x2='0' y2='990'><stop offset='0' stop-color='%23fff'/><stop offset='1' stop-color='%23fff' stop-opacity='0'/></linearGradient><mask id='m'><rect x='-200' y='0' width='2000' height='1100' fill='url(%23f)'/></mask></defs><g mask='url(%23m)'><path fill='url(%23g)' d='M-200 860C170 800 540 890 860 845C1110 810 1340 770 1800 790V1100H-200Z'/><path d='M-40 880C260 835 520 895 820 860' fill='none' stroke='%23ffffff' stroke-opacity='0.3' stroke-width='3' stroke-linecap='round'/></g></svg>");
-  --dune-lime: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 1000' preserveAspectRatio='none'><defs><linearGradient id='g' x1='0.15' y1='0' x2='0.55' y2='1'><stop offset='0' stop-color='%23ecff9a'/><stop offset='0.4' stop-color='%23c6f432'/><stop offset='1' stop-color='%236f9a08'/></linearGradient><linearGradient id='f' gradientUnits='userSpaceOnUse' x1='0' y1='850' x2='0' y2='990'><stop offset='0' stop-color='%23fff'/><stop offset='1' stop-color='%23fff' stop-opacity='0.35'/></linearGradient><mask id='m'><rect x='-200' y='0' width='2000' height='1100' fill='url(%23f)'/></mask></defs><g mask='url(%23m)'><path fill='url(%23g)' d='M-200 915C220 870 580 940 920 900C1170 872 1400 850 1800 865V1100H-200Z'/><path d='M1060 885C1260 860 1450 848 1700 856' fill='none' stroke='%23ffffff' stroke-opacity='0.3' stroke-width='3' stroke-linecap='round'/></g></svg>");
 }
 @media (prefers-color-scheme: dark) {
   :root { --grain-opacity: 0.32; --ledge: var(--p-500); }
 }
 
-/* the dunes behind the pages, under a dusk that warms towards them. Each ridge is a layer of its own that drifts,
-   swells and leans on its own slow clock, so together they never repeat the same shape; and each slides with the
-   cursor at its own speed, the front one most. Only transforms move, so nothing is redrawn. */
+/* the dunes behind the pages (dunes.js draws them and makes them liquid), under a dusk that warms towards them. Each
+   ridge is a layer of its own that drifts, swells and leans on its own slow clock, so together they never repeat the
+   same shape; and each slides with the cursor at its own speed, the front one most. */
 :root { --dusk: rgba(255, 90, 31, 0.07); }
 @media (prefers-color-scheme: dark) { :root { --dusk: rgba(255, 63, 164, 0.13); } }
 body::before { content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
   background: linear-gradient(180deg, transparent 30%, var(--dusk) 58%, transparent 80%); }
-.main::before, .main::after, .shell::before {
-  content: ""; position: fixed; z-index: -1; pointer-events: none; left: -12vw; width: 124vw; bottom: -6vh; height: 100vh;
-  background: center bottom / 100% 100% no-repeat; transform-origin: 50% 100%; will-change: transform;
-  transition: translate 1s cubic-bezier(0.2, 0.8, 0.2, 1);
+.dunes { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.dune {
+  position: absolute; left: -12vw; width: 124vw; bottom: -6vh; height: 100vh; overflow: visible;
+  transform-origin: 50% 100%; will-change: transform; transition: translate 1s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.shell::before { background-image: var(--dune-pink); animation: flow-a 23s ease-in-out infinite alternate; translate: calc(var(--px, 0) * 18px) 0; }
-.main::before { background-image: var(--dune-orange); animation: flow-b 17s ease-in-out infinite alternate; translate: calc(var(--px, 0) * 40px) calc(var(--py, 0) * 7px); }
-.main::after { background-image: var(--dune-lime); animation: flow-c 13s ease-in-out infinite alternate; translate: calc(var(--px, 0) * 70px) calc(var(--py, 0) * 12px); }
+.dune-pink { animation: flow-a 23s ease-in-out infinite alternate; translate: calc(var(--px, 0) * 18px) 0; }
+.dune-orange { animation: flow-b 17s ease-in-out infinite alternate; translate: calc(var(--px, 0) * 40px) calc(var(--py, 0) * 7px); }
+.dune-lime { animation: flow-c 13s ease-in-out infinite alternate; translate: calc(var(--px, 0) * 70px) calc(var(--py, 0) * 12px); }
 @keyframes flow-a { 0% { transform: translateX(0) scaleY(1) skewX(0deg); } 50% { transform: translateX(-3.5%) scaleY(1.07) skewX(-4deg); } 100% { transform: translateX(2%) scaleY(0.96) skewX(3deg); } }
 @keyframes flow-b { 0% { transform: translateX(0) scaleY(1) skewX(0deg); } 50% { transform: translateX(3%) scaleY(0.93) skewX(5deg); } 100% { transform: translateX(-2.5%) scaleY(1.06) skewX(-3deg); } }
 @keyframes flow-c { 0% { transform: translateX(0) scaleY(1) skewX(0deg); } 50% { transform: translateX(-2.5%) scaleY(1.1) skewX(-5deg); } 100% { transform: translateX(3%) scaleY(0.95) skewX(4deg); } }
@@ -584,7 +578,7 @@ h1 .accent { color: var(--mandarin-deep); }
 .nav button:hover { transform: translateX(3px); }
 
 @media (prefers-reduced-motion: reduce) {
-  .main::before, .main::after, .shell::before { animation: none; translate: none; }
+  .dune { animation: none; translate: none; }
   .run-row:hover { transform: none; }
   .nav button:hover { transform: none; }
 }
