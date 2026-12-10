@@ -760,3 +760,15 @@ h1 .accent { color: var(--mandarin-deep); }
 .agent[data-agent="muse"] .agent-logo { background: var(--mandarin); }
 .agent-line .link { margin-left: 4px; }
 .agent-line { grid-template-columns: 220px minmax(220px, 320px) auto auto auto; justify-content: start; }
+
+/* Settings: sign-ins, account-wide first, then each story's sandboxes */
+.signin-list, .signin-rows { display: grid; gap: 10px; margin-top: 12px; }
+.signin-line { display: grid; grid-template-columns: 240px max-content minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.signin-line .chip { justify-self: start; }
+.signin-line .mono { overflow-wrap: anywhere; }
+.signin-name { font-weight: 600; }
+.signin-stories { display: grid; gap: 18px; margin-top: 22px; }
+.signin-story { border-top: 1px dashed var(--line, rgba(127, 110, 170, 0.35)); padding-top: 14px; }
+.signin-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.signin-head h3 { margin: 0; }
+@media (max-width: 1100px) { .signin-line { grid-template-columns: 1fr auto; } .signin-line .mono { grid-column: 1 / -1; } }

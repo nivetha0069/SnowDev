@@ -71,7 +71,7 @@ const wrap = (fn) => async (_e, ...a) => {
   try {
     return await fn(await ready, ...a);
   } catch (e) {
-    return { ok: false, code: e?.code || 'ERROR', message: e?.message || String(e) };
+    return { ok: false, code: e?.code || 'ERROR', message: e?.message || String(e), ...(e?.command ? { command: String(e.command) } : {}) };
   }
 };
 const ok = (value) => ({ ok: true, value });
@@ -85,6 +85,8 @@ ipcMain.handle('info', wrap(async (b) => ok({
   screenshot: Boolean(args.screenshot),
   version: app.getVersion(),
   platform: process.platform,
+  // Where the sign-ins terminal in Settings opens: your home folder, or demo mode's own.
+  home: b.demo ? b.demoBase : app.getPath('home'),
 })));
 ipcMain.handle('harness', wrap((b, name, callArgs) => b.call(String(name), Array.isArray(callArgs) ? callArgs : [])));
 ipcMain.handle('start-role', wrap((b, slug, role, opts) => b.startRole(String(slug), String(role), { agent: typeof opts?.agent === 'string' ? opts.agent : null })));

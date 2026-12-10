@@ -101,6 +101,8 @@ test('demo mode: the verifier waits for sign-in, then writes its verdict; Muse n
   assert.equal(first.status, 'failed');
   assert.equal(first.error.code, 'NOT_SIGNED_IN');
   assert.match(first.error.message, /sbx exec -it sd-laptop-refresh-approvals-verifier \/home\/agent\/\.local\/bin\/agy,/);
+  // A harness that names the command passes it on as it is.
+  if (b.features.sandboxes) assert.equal(first.error.command, 'sbx exec -it sd-laptop-refresh-approvals-verifier /home/agent/.local/bin/agy');
   // Signed in: it runs and leaves its verdict and its usage, with no price.
   const second = await finish(laptops);
   assert.equal(second.status, 'finished', JSON.stringify(second.error || second.result));
@@ -115,4 +117,28 @@ test('demo mode: the verifier waits for sign-in, then writes its verdict; Muse n
   const muse = await finish(laptops, { agent: 'muse' });
   assert.equal(muse.error.code, 'NOT_SET_UP');
   assert.match(muse.error.message, /sbx exec -it sd-laptop-refresh-approvals-verifier-muse sh/);
+});
+
+test('demo mode: sign-ins, each story\'s sandboxes before and after asking them', async (t) => {
+  const b = await createBackend({ demo: true, demoOptions: { delay: 5 } });
+  t.after(() => b.close());
+  if (!b.features.sandboxes) { t.skip('this harness has no sandboxesOf'); return; }
+  const laptops = (await b.call('listRuns')).value.find((r) => r.title === 'Laptop refresh approvals').slug;
+  const of = async (check) => Object.fromEntries((await b.call('sandboxesOf', [laptops, { check }])).value.map((sb) => [`${sb.role}/${sb.agent}`, sb]));
+
+  // Without asking: what sbx ls says, nothing started, nothing known about sign-ins.
+  const before = await of(false);
+  assert.equal(before['tester-1/codex'].status, 'running');
+  assert.equal(before['tester-2/codex'].status, 'stopped');
+  assert.equal(before['reviewer/codex'].exists, false);
+  assert.equal(before['verifier/agy'].signedIn, null);
+  assert.equal(before['developer/claude'].signedIn, null);
+
+  // Asking: Codex is signed in, Gemini isn't yet and names its command; the stopped sandbox started to be asked.
+  const after = await of(true);
+  assert.equal(after['tester-1/codex'].signedIn, true);
+  assert.equal(after['verifier/agy'].signedIn, false);
+  assert.equal(after['verifier/agy'].command, 'sbx exec -it sd-laptop-refresh-approvals-verifier /home/agent/.local/bin/agy');
+  assert.equal(after['developer/claude'].signedIn, null);
+  assert.equal((await of(false))['tester-2/codex'].status, 'running');
 });

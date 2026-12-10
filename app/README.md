@@ -99,6 +99,24 @@ When the crawler finishes without citing a single page (its result's `sourced` i
 nothing sourced** in mandarin, with what that means for requirements and a button to the setup check, which notes a
 missing `firecrawl` sbx server.
 
+### Sign-ins
+
+Settings has a **Sign-ins** card, with a terminal of its own underneath (in your home folder), so every sign-in can
+be done from one place:
+
+- **Docker Sandboxes**: signed in or not, from the setup check, with **Sign in** (`sbx login`) when you aren't.
+- **Claude**: one sign-in through sbx covers every Claude sandbox, so there is nothing to do per sandbox.
+- **Each story's Codex, Gemini and Muse sandboxes**: these sign in (or, for Muse, are installed) once per sandbox. A
+  sandbox exists from the first time its role starts, so a story lists only the ones it has. Listing them only reads
+  `sbx ls` and starts nothing. **Check** asks each one (`sandboxesOf(slug, { check: true })`), which starts any that are
+  stopped, and then each row says **Signed in**, **Needs sign-in** or **Not set up**, with a **Sign in** or **Set it
+  up** button that types the harness's command into the terminal.
+
+You finish every sign-in in the terminal yourself: Stott never asks for, sees or stores a password, code or key.
+Without the in-app terminal, the buttons copy the command instead. A role that stops for a sign-in shows the same
+command in its lane; with a harness that names it (`error.command`), the app uses that rather than reading it out
+of the message. The card needs a harness with `sandboxesOf`.
+
 ### The verifier
 
 The verifier is the last lane: on a third model (Gemini 4 Neon through the Antigravity CLI by default, or Muse
@@ -213,7 +231,7 @@ quits.
 npm run app:screenshots
 ```
 
-This starts in demo mode, walks through each screen, saves 20 PNGs (13 light, 5 dark, then the verifier's verdict and its sign-in, in dark) to `app/screenshots/`, and
+This starts in demo mode, walks through each screen, saves 21 PNGs (13 light, 5 dark, then the verifier's verdict, its sign-in and Settings' sign-ins, in dark) to `app/screenshots/`, and
 quits. It exits with an error if a screen fails or the page logs an error. If a screen fails, it also saves `failed-<name>.png`, which is
 git-ignored. To save the PNGs somewhere else, run `npm run app -- --screenshot <folder>`. A relative folder is
 resolved against the folder you ran the command from.
@@ -262,5 +280,5 @@ node --test app/test/
 The tests drive the backend in demo mode: setup fixes, a new story through web research, requirements, refusals,
 sign-off, the developer and the tester, and stopping a role. They also cover the output feed, and the verifier: its
 verdict from verify.md, the command in a sign-in message, and the role in demo mode from "not signed in" to a
-verdict, with Muse refused until it is set up. The root `npm test`
+verdict, with Muse refused until it is set up, and the sign-ins: a story's sandboxes before and after asking them. The root `npm test`
 runs them with the rest of the repository's tests.

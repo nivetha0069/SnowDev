@@ -14,6 +14,7 @@ const LANES = { 'developer:test': { role: 'developer', round: 'test' } };
 const CALLS = [
   'loadSettings', 'saveSettings', 'checkSetup', 'applyFix', 'createRun', 'listRuns', 'readRun', 'readRunFile',
   'checkCrawlBrief', 'readAcceptance', 'saveAcceptance', 'signOff', 'recordInstall', 'roleAgents', 'setRoleAgent',
+  'sandboxesOf',
 ];
 
 /**
@@ -38,7 +39,7 @@ const MAX_LINES = 3000;
 export function asResult(promise) {
   return Promise.resolve()
     .then(() => promise())
-    .then((value) => ({ ok: true, value }), (e) => ({ ok: false, code: e?.code || 'ERROR', message: e?.message || String(e) }));
+    .then((value) => ({ ok: true, value }), (e) => ({ ok: false, code: e?.code || 'ERROR', message: e?.message || String(e), ...(e?.command ? { command: String(e.command) } : {}) }));
 }
 
 /**
@@ -61,6 +62,8 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
     // The verifier (a third model checking that each passing test proves its criterion): harnesses whose roleAgents
     // lists it. An older one would refuse it as an unknown role.
     verifier: false,
+    // Each story's sandboxes, with whether each is signed in (sandboxesOf): the sign-ins card in Settings.
+    sandboxes: typeof harness.sandboxesOf === 'function',
   };
   if (features.agents) {
     try { features.verifier = Boolean((await harness.roleAgents())?.roles?.verifier); } catch { /* no settings yet: leave it off */ }
@@ -106,7 +109,7 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
         if (result.agent) s.agent = result.agent;
         s.status = s.status === 'stopping' ? 'stopped' : result.limited ? 'limited' : result.code === 0 && !result.problems?.length ? 'finished' : result.code === 0 ? 'problems' : 'failed';
       },
-      (e) => { s.error = { code: e?.code || 'ERROR', message: e?.message || String(e) }; s.status = e?.code === 'STOPPED' || s.status === 'stopping' ? 'stopped' : 'failed'; },
+      (e) => { s.error = { code: e?.code || 'ERROR', message: e?.message || String(e), ...(e?.command ? { command: String(e.command) } : {}) }; s.status = e?.code === 'STOPPED' || s.status === 'stopping' ? 'stopped' : 'failed'; },
     ).finally(() => { s.ended = new Date().toISOString(); s.handle = null; publish(s); });
     return { ok: true, value: snapshot(s) };
   }

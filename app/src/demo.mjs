@@ -181,6 +181,9 @@ Verdict: 2 of 3 passing tests prove their criterion
 function fakeSbx({ settings, delay }) {
   const servers = new Map();
   const sandboxes = new Set();
+  // Each sandbox's sbx agent (claude, codex or shell) for sbx ls, and the ones that are stopped.
+  const kinds = new Map();
+  const stopped = new Set();
   // Gemini (agy) sandboxes: the first check finds it not signed in, as a new sandbox would be; after that it is, as if
   // the person had signed in from a terminal. Muse is never installed, so it always needs setting up by hand.
   const agyAsked = new Set();
@@ -244,7 +247,7 @@ function fakeSbx({ settings, delay }) {
   async function sbx(args, opts = {}) {
     const [a, b, c] = args;
     if (a === 'version') return ok('sbx version v0.55.0 (demo: no real sandboxes)');
-    if (a === 'ls') return ok(`SANDBOX                                  AGENT    STATUS\n${[...sandboxes].map((n) => `${n}  claude   running`).join('\n')}`);
+    if (a === 'ls') return ok(`SANDBOX                                  AGENT    STATUS\n${[...sandboxes].map((n) => `${n}  ${kinds.get(n) || 'claude'}   ● ${stopped.has(n) ? 'stopped' : 'running'}`).join('\n')}`);
     if (a === 'mcp' && b === 'inspect') return servers.has(c) ? ok(servers.get(c)) : fail(`server ${c} not found`);
     if (a === 'mcp' && b === 'rm') { servers.delete(c); return ok(); }
     if (a === 'mcp' && b === 'add') {
@@ -259,11 +262,14 @@ function fakeSbx({ settings, delay }) {
       opts.onLine?.(`Creating sandbox ${name} (demo)…`);
       await wait(delay * 2);
       sandboxes.add(name);
+      kinds.set(name, args[args.indexOf('--static-mcp') + 2] || 'claude');
       opts.onLine?.(`Sandbox ${name} is ready.`);
       return ok();
     }
     if (a === 'stop') { running.get(b)?.(); return ok(); }
     if (a === 'exec') {
+      // Running a command in a stopped sandbox starts it, as sbx does.
+      for (const x of args.slice(1, 5)) stopped.delete(x);
       // An agent run: sbx exec -w <folder> [-e ...] <sandbox> <agent command>.
       if (b === '-w') {
         const name = args.find((x, i) => i > 0 && sandboxes.has(x));
@@ -290,7 +296,16 @@ function fakeSbx({ settings, delay }) {
     return ok();
   }
 
-  return { sbx, seedServers, servers, sandboxes };
+  /** Sandboxes a story already has, as if its roles had run: [name, sbx agent, stopped?]. */
+  const seedSandboxes = (list) => {
+    for (const [name, kind, isStopped] of list) {
+      sandboxes.add(name);
+      kinds.set(name, kind);
+      if (isStopped) stopped.add(name);
+    }
+  };
+
+  return { sbx, seedServers, seedSandboxes, servers, sandboxes };
 }
 
 /**
@@ -333,7 +348,20 @@ export async function createDemo({ delay = 450, seed = true, base } = {}) {
   await realExec('git', ['init', '-b', 'main', appRepo]);
   await exec('git', ['-C', appRepo, 'commit', '--allow-empty', '-m', 'Start the app repository']);
   fake.seedServers();
-  if (seed) await seedRuns(harness);
+  if (seed) {
+    await seedRuns(harness);
+    // The story furthest along has its sandboxes already: the Codex ones signed in, Gemini's (the verifier's) not yet,
+    // and the developer's stopped, for the sign-ins card in Settings.
+    const laptops = (await harness.listRuns()).find((r) => r.title === 'Laptop refresh approvals');
+    if (laptops && harness.sandboxesOf) {
+      fake.seedSandboxes([
+        [sandboxName(laptops.slug, 'developer', 'claude'), 'claude', true],
+        [sandboxName(laptops.slug, 'tester-1', 'codex'), 'codex', false],
+        [sandboxName(laptops.slug, 'tester-2', 'codex'), 'codex', true],
+        [sandboxName(laptops.slug, 'verifier', 'agy'), 'shell', false],
+      ]);
+    }
+  }
 
   return {
     harness,

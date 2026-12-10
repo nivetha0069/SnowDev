@@ -22,4 +22,5 @@ export const SCREENSHOT_STEPS = [
   { name: '18-board-dark', action: 'board-dark' },
   { name: '19-board-verifier', action: 'board-verifier' },
   { name: '20-verifier-sign-in', action: 'verifier-sign-in' },
+  { name: '21-sign-ins', action: 'sign-ins' },
 ];
