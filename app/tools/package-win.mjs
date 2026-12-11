@@ -45,6 +45,12 @@ const OUT = join(DIST, 'Stott');
 step('copying the Electron runtime');
 cpSync(electronDist, OUT, { recursive: true });
 renameSync(join(OUT, 'electron.exe'), join(OUT, 'Stott.exe'));
+// Stott's icon in Stott.exe itself. The window sets its own icon, but the taskbar button, Task Manager and Explorer
+// show the program's icon whenever they can't match the window to a shortcut (a fresh install, a pin made before
+// the shortcut carried Stott's app id), and that was Electron's. Done before the fuses: both rewrite the exe.
+step('putting Stott\'s icon in Stott.exe');
+console.log(execFileSync(join(SYS, 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+  join(APP, 'tools', 'set-exe-icon.ps1'), '-Exe', join(OUT, 'Stott.exe'), '-Icon', join(APP, 'icons', 'icon.ico')], { encoding: 'utf8' }).trim());
 // Electron's fuses, flipped in Stott.exe itself: it can't be used as a plain Node.js (ELECTRON_RUN_AS_NODE=1 runs any
 // script under Stott's name), takes no NODE_OPTIONS, and opens no debugger from --inspect. Nothing in Stott needs
 // those: the harness's node commands (npm, now-sdk build) run on the computer's own node (app/src/host-exec.mjs).
