@@ -12,10 +12,29 @@ const MUSE = '/home/agent/.local/bin/muse';
  * file: the instruction file the agent reads from its working folder.
  * model: the model the harness asks for, where the CLI takes one on the command line.
  * proven: false while nobody has run the agent end to end here; the harness says so before it runs.
+ * models: the models a run may choose for a role on this agent (setRunModel), passed on the command line. An empty
+ * list means the agent runs on its own default only. A model with proven: false hasn't been run here yet.
  */
 export const AGENT_SPECS = {
-  claude: { sbx: 'claude', file: 'CLAUDE.md', label: 'Claude', proven: true },
-  codex: { sbx: 'codex', file: 'AGENTS.md', label: 'Codex', proven: true },
+  claude: {
+    sbx: 'claude', file: 'CLAUDE.md', label: 'Claude', proven: true,
+    models: [
+      { id: 'claude-opus-5-5', label: 'Opus 5.5' },
+      { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
+      { id: 'claude-haiku-5-5', label: 'Haiku 5.5' },
+      { id: 'claude-fable-5-2', label: 'Fable 5.2' },
+    ],
+  },
+  codex: {
+    sbx: 'codex', file: 'AGENTS.md', label: 'Codex', proven: true,
+    // codex exec -m <model>. The ids are the ones `codex debug models` lists as visible (visibility "list") in the
+    // Codex CLI on the host, 2026-12-11; the sandbox's Codex may be another version, so none is marked as run here.
+    models: [
+      ['gpt-6.2-sol', 'GPT-6.2-Sol'], ['gpt-6.2-astra', 'GPT-6.2-Astra'], ['gpt-6.1-terra', 'GPT-6.1 Terra'],
+      ['gpt-6.1-sol', 'GPT-6.1-Sol'], ['gpt-6-astra', 'GPT-6-Astra'], ['gpt-6-sol', 'GPT-6-Sol'], ['gpt-6-luna', 'GPT-6-Luna'],
+      ['gpt-5.6-luna', 'GPT-5.6-Luna'],
+    ].map(([id, label]) => ({ id, label, proven: false })),
+  },
   // Google's Antigravity CLI, signed in with the person's Google account. Gemini 4 Neon by default; `agy models` in
   // the sandbox lists the others.
   agy: {
@@ -23,10 +42,12 @@ export const AGENT_SPECS = {
     // The sandboxes' network denies what it doesn't list. The installer and its download server are allowed for the
     // one sandbox that installs it, never for all sandboxes.
     installHosts: ['antigravity.google:443', 'antigravity-cli-auto-updater-974169037036.us-central1.run.app:443'],
+    // Always the model above: hasModel checks the account offers it, and other ids aren't confirmed here.
+    models: [],
   },
   // Meta's Muse Code CLI, for Muse Wonder. Its install site, sign-in and headless flags come from docs nobody here has
   // confirmed, so the harness never installs it: the person installs it and signs in by hand, once per sandbox.
-  muse: { sbx: 'shell', file: 'AGENTS.md', label: 'Muse Wonder (Muse Code CLI)', model: 'muse-wonder-1.0', proven: false },
+  muse: { sbx: 'shell', file: 'AGENTS.md', label: 'Muse Wonder (Muse Code CLI)', model: 'muse-wonder-1.0', proven: false, models: [] },
 };
 
 /**
@@ -121,10 +142,20 @@ export async function prepareAgent(ctx, sbx, name, agent, { role, staticMcp, ste
   }
 }
 
+/**
+ * The model an agent is asked for on its command line: the one given (Claude, Codex), agy's fixed one, or null when
+ * the CLI picks its own default (Muse, or no model given). What usage records as model_requested.
+ */
+export function modelRequested(agent, model = null) {
+  if (agent === 'agy') return AGENT_SPECS.agy.model;
+  if (agent === 'muse') return null;
+  return model || null;
+}
+
 /** The command line that runs the agent headless on one prompt. */
 export function agentCommand(agent, text, { model = null } = {}) {
   switch (agent) {
-    case 'codex': return ['codex', 'exec', '--json', '--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check', text];
+    case 'codex': return ['codex', 'exec', '--json', '--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check', ...(model ? ['-m', model] : []), text];
     // The sandbox is the boundary, as for Codex: agy approves its own tool calls inside it.
     case 'agy': return [AGY, '-p', text, '--model', AGENT_SPECS.agy.model, '--output-format', 'stream-json', '--dangerously-skip-permissions'];
     // Muse picks its model from its own settings (/model at sign-in); "never" keeps Muse's own sandbox on.

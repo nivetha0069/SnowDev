@@ -190,7 +190,7 @@ export function readRun(ctx, slug) {
   const acc = files['acceptance.md'] ? readFileSync(join(p.runDir(files['acceptance.md'].where), 'acceptance.md'), 'utf8') : '';
   const stage = stageOf(files, acc);
   if (files['gate.txt']) delete files['gate.txt'].text;
-  return { slug, dir: p.runDir('story'), title: meta.title, created: meta.created, crawl: meta.crawl, stage, branches: meta.branches, roles: meta.roles || {}, installs: meta.installs || [], merges: meta.merges || [], fixRounds: meta.fixRounds || {}, extraRounds: meta.extraRounds || [], pr: meta.pr || null, gate: meta.gate || null, scope: meta.scope || null, files };
+  return { slug, dir: p.runDir('story'), title: meta.title, created: meta.created, crawl: meta.crawl, stage, branches: meta.branches, roles: meta.roles || {}, installs: meta.installs || [], merges: meta.merges || [], fixRounds: meta.fixRounds || {}, models: meta.models || {}, extraRounds: meta.extraRounds || [], pr: meta.pr || null, gate: meta.gate || null, scope: meta.scope || null, autoAdvance: meta.autoAdvance || null, autoLog: meta.autoLog || [], files };
 }
 
 export function listRuns(ctx) {
@@ -244,7 +244,7 @@ const listed = (files) => `${files.slice(0, 5).join(', ')}${files.length > 5 ? '
  * developer's (tree "dev", before its test round) or the merged one (tree "pr", before tester-2). Refused while the
  * worktree has uncommitted changes: what is on the instance must match a commit.
  */
-export async function recordInstall(ctx, slug, { name, tree = 'dev' } = {}) {
+export async function recordInstall(ctx, slug, { name, tree = 'dev', automatic = null } = {}) {
   if (!name || !name.trim()) throw new HarnessError('BAD_INPUT', 'Say who installed it.');
   if (!['dev', 'pr'].includes(tree)) throw new HarnessError('BAD_INPUT', 'An install is of the dev worktree or the pr worktree.');
   const commit = await treeCommit(ctx, slug, tree);
@@ -252,7 +252,8 @@ export async function recordInstall(ctx, slug, { name, tree = 'dev' } = {}) {
   if (dirty.length) {
     throw new HarnessError('DIRTY', `The ${tree} worktree has uncommitted changes (${listed(dirty)}), so an install of it matches no commit. Commit or discard them, install again, then record it.`);
   }
-  const entry = { commit, tree, by: name.trim(), at: ctx.now().toISOString() };
+  // automatic: who turned auto-advance on, when auto-advance installed it (installTree).
+  const entry = { commit, tree, by: name.trim(), at: ctx.now().toISOString(), ...(automatic ? { automatic } : {}) };
   updateMeta(ctx, slug, (m) => { m.installs = [...(m.installs || []), entry]; });
   return entry;
 }
@@ -398,7 +399,7 @@ async function buildTree(ctx, wt, { lockChanged, onLog }) {
  * from dev; later ones (after fix rounds) merge both branches in again. Refused while dev or acceptance has
  * uncommitted changes: only commits are merged.
  */
-export async function mergeRun(ctx, slug, { onLog = () => {} } = {}) {
+export async function mergeRun(ctx, slug, { onLog = () => {}, automatic = null } = {}) {
   readMeta(ctx, slug);
   const p = runPaths(ctx, slug);
   const branches = { dev: `story/${slug}-dev`, acceptance: `story/${slug}-acceptance`, pr: `story/${slug}-pr` };
@@ -427,7 +428,7 @@ export async function mergeRun(ctx, slug, { onLog = () => {} } = {}) {
   const built = await buildTree(ctx, wt, { lockChanged: lockBefore !== null && lockBefore !== (await lock()), onLog });
   if (built) await commitRunFolder(ctx, slug, 'pr', `Build ids for the merge of ${slug}`);
   const commit = await treeCommit(ctx, slug, 'pr');
-  const entry = { commit, dev: heads.dev, acceptance: heads.acceptance, built, at: ctx.now().toISOString() };
+  const entry = { commit, dev: heads.dev, acceptance: heads.acceptance, built, at: ctx.now().toISOString(), ...(automatic ? { automatic } : {}) };
   updateMeta(ctx, slug, (m) => { m.branches = { ...m.branches, pr: branches.pr }; m.merges = [...(m.merges || []), entry]; });
   return { ...entry, tree: wt };
 }
@@ -469,7 +470,7 @@ export async function recordPr(ctx, slug, { url, base = 'main' } = {}) {
  * passed on the reviewed pull request. Refused (NO_PR) before a pull request is recorded and (NO_FILE) before the
  * reviewer wrote review.md: the gate is the last step, not a shortcut. Commits gate.txt on the pr branch.
  */
-export async function runGate(ctx, slug) {
+export async function runGate(ctx, slug, { automatic = null } = {}) {
   const meta = readMeta(ctx, slug);
   if (!meta.pr) throw new HarnessError('NO_PR', 'The gate runs on the reviewed pull request: record it first (record-pr), then start the reviewer.');
   const p = runPaths(ctx, slug);
@@ -485,7 +486,7 @@ export async function runGate(ctx, slug) {
     : `FAIL\nProof gate failed on ${commit} at ${at}: ${problems.length} problem(s).\n${problems.map((x) => `- ${x}`).join('\n')}\n`;
   writeFileSync(join(dir, 'gate.txt'), text);
   await commitRunFolder(ctx, slug, 'pr', `Proof gate: ${passed ? 'PASS' : 'FAIL'}`);
-  updateMeta(ctx, slug, (m) => { m.gate = { passed, commit, at, problems: problems.length }; });
+  updateMeta(ctx, slug, (m) => { m.gate = { passed, commit, at, problems: problems.length, ...(automatic ? { automatic } : {}) }; });
   return { passed, commit, problems };
 }
 

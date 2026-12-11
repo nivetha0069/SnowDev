@@ -1,20 +1,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHarness } from '../index.mjs';
 import { realExec, sandboxPath } from '../src/base.mjs';
 import { parseInspect } from '../src/checks.mjs';
-import { pathProblems } from '../src/roles.mjs';
+import { pathProblems, sandboxName, sandboxOfOtherRun } from '../src/roles.mjs';
 import { chosenProducts, factsJson, fillBrief, parseBuildTag } from '../src/instance.mjs';
+import { AGENT_SPECS, agentCommand } from '../src/agents.mjs';
+import * as auto from '../src/auto.mjs';
 import { acceptanceProblems } from '../../plugins/kiwistack/scripts/check-run.mjs';
 
 const HOST = 'dev000000.service-now.com';
 const SCOPE = 'x_1234_acme_app';
 
 /** A temporary home, app repo and worktrees folder, and a harness whose sbx calls go to `sbx(args, opts)`. */
-async function setup({ sbx = () => ({ code: 0, stdout: '', stderr: '' }), resolves = true, sdkLoginEnv = async () => null, instanceFacts = null } = {}) {
+async function setup({ sbx = () => ({ code: 0, stdout: '', stderr: '' }), resolves = true, sdkLoginEnv = async () => null, instanceFacts = null, host = null, extra = {}, push = null } = {}) {
   const base = mkdtempSync(join(tmpdir(), 'snowdev-harness-'));
   const home = join(base, 'home');
   const app = join(base, 'app');
@@ -23,11 +25,14 @@ async function setup({ sbx = () => ({ code: 0, stdout: '', stderr: '' }), resolv
   const calls = [];
   const exec = async (cmd, args = [], opts = {}) => {
     if (cmd === 'git') {
+      // push(args): where a test's pushes really go (its origin names a GitHub repository that isn't contacted).
+      if (args.includes('push')) { calls.push({ cmd, args }); if (push) args = push(args); }
       return realExec('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args], opts);
     }
     calls.push({ cmd, args });
     if (/sbx/.test(cmd)) return sbx(args, opts);
-    return { code: 0, stdout: '', stderr: '' };
+    // host(cmd, args, opts): node and gh on this computer, for the tests that need them.
+    return (host && (await host(cmd, args, opts))) || { code: 0, stdout: '', stderr: '' };
   };
   const h = createHarness({
     home,
@@ -37,6 +42,7 @@ async function setup({ sbx = () => ({ code: 0, stdout: '', stderr: '' }), resolv
     resolveHost: async (host) => { if (!resolves) throw new Error(`no ${host}`); },
     sdkLoginEnv,
     ...(instanceFacts ? { instanceFacts } : {}),
+    ...extra,
   });
   await h.saveSettings({ appRepo: app, worktrees: join(base, 'worktrees'), kiwiRoot: join(import.meta.dirname, '..', '..') });
   await realExec('git', ['init', app]);
@@ -889,4 +895,240 @@ test('startRole runs the instance check on Sonnet with the facts the harness rea
   assert.ok(logs.some((l) => /check it again/.test(l)));
   assert.equal((await h.readRun(run.slug)).stage, 'instance-checked');
   await assert.rejects(h.startRole(run.slug, 'crawler'), { code: 'BRIEF_NOT_CHECKED' });
+});
+
+test('sandbox names stay apart for runs whose names start the same, and a sandbox of another run is refused', async () => {
+  assert.equal(sandboxName('equipment-requests', 'requirements'), 'sd-equipment-requests-requirements', 'short names are unchanged');
+  const a = sandboxName('stories-example-itsm-app-example-cla-2', 'requirements');
+  const b = sandboxName('stories-example-itsm-app-example-claude', 'requirements');
+  assert.notEqual(a, b);
+  assert.equal(a, sandboxName('stories-example-itsm-app-example-cla-2', 'requirements'), 'the same run always gets the same name');
+  assert.ok(a.length <= 'sd-'.length + 37 + '-requirements'.length);
+  const row = (dirs) => `sd-x-requirements   claude   ○ stopped           ${dirs.join(', ')}    2h`;
+  assert.equal(sandboxOfOtherRun(row(['C:\\wt\\old\\roles\\requirements', 'C:\\wt\\old\\story:/work', 'C:\\SnowDev:ro']), 'C:\\wt\\new\\roles\\requirements'), true);
+  assert.equal(sandboxOfOtherRun(row(['C:\\My Folder\\roles\\requirements', 'C:\\My Folder\\story:/work']), 'c:/my folder/roles/requirements/'), false);
+  assert.equal(sandboxOfOtherRun('sd-x-requirements claude', 'C:\\wt'), false, 'no folders listed: nothing to compare');
+
+  // A sandbox with this name already exists, but with another run's folders attached.
+  let runDir;
+  const base = fakeSbx(() => writeFileSync(join(runDir, 'acceptance.md'), ACCEPTANCE));
+  let lsRow = null;
+  const { h, calls } = await setup({ sbx: (args, opts) => (args[0] === 'ls' && lsRow ? { code: 0, stdout: `SANDBOX AGENT STATUS WORKSPACE\n${lsRow}`, stderr: '' } : base(args, opts)) });
+  const run = await h.createRun({ story: 'Equipment requests', crawl: false });
+  runDir = run.dir;
+  await (await h.startRole(run.slug, 'requirements')).done;
+  const roleDir = calls.find((c) => c.args[0] === 'create').args[6];
+  lsRow = `sd-equipment-requests-requirements   claude   ○ stopped           C:\\elsewhere\\roles\\requirements, C:\\elsewhere\\story:/work    2h`;
+  await assert.rejects((await h.startRole(run.slug, 'requirements')).done, { code: 'SANDBOX_OF_OTHER_RUN' });
+  // Its own folders: reused as before.
+  lsRow = `sd-equipment-requests-requirements   claude   ○ stopped           ${roleDir}, C:\\wt\\story:/work    2h`;
+  assert.equal((await (await h.startRole(run.slug, 'requirements')).done).code, 0);
+});
+
+test('a run chooses the model for a role: it reaches the command line, is recorded, and must suit the agent', async () => {
+  let runDir;
+  const { h, calls } = await setup({ sbx: fakeSbx(() => writeFileSync(join(runDir, 'acceptance.md'), ACCEPTANCE)) });
+  const run = await h.createRun({ story: 'Equipment requests', crawl: false });
+  runDir = run.dir;
+  const agentRun = () => calls.filter((c) => c.args[0] === 'exec' && c.args.includes('-p')).at(-1).args;
+
+  // The models on offer come from the harness, per agent.
+  const ra = await h.roleAgents();
+  assert.deepEqual(ra.about.claude.models.map((m) => m.id), ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2']);
+  assert.deepEqual(ra.about.agy.models, []);
+  assert.equal(ra.roles['instance-check'].model, 'claude-sonnet-5-5');
+  assert.equal(ra.roles.requirements.model, null);
+
+  // No choice: the role's default, so no --model for requirements.
+  assert.equal((await (await h.startRole(run.slug, 'requirements')).done).code, 0);
+  assert.ok(!agentRun().includes('--model'));
+  assert.equal((await h.readRun(run.slug)).roles.requirements.model, null);
+
+  // Haiku for this run's requirements role.
+  assert.deepEqual(await h.setRunModel(run.slug, 'requirements', 'claude-haiku-5-5'), { requirements: 'claude-haiku-5-5' });
+  const logs = [];
+  const result = await (await h.startRole(run.slug, 'requirements', { onLog: (l) => logs.push(l) })).done;
+  assert.equal(result.model, 'claude-haiku-5-5');
+  const args = agentRun();
+  assert.equal(args[args.indexOf('--model') + 1], 'claude-haiku-5-5');
+  assert.equal((await h.readRun(run.slug)).roles.requirements.model, 'claude-haiku-5-5');
+  assert.equal(JSON.parse(readFileSync(join(runDir, 'usage-requirements.json'), 'utf8')).model_requested, 'claude-haiku-5-5');
+  assert.ok(logs.some((l) => /model: claude-haiku-5-5 \(chosen for this run\)/.test(l)));
+
+  // A model no agent offers is refused; one for another agent is refused at the start, before anything runs.
+  await assert.rejects(h.setRunModel(run.slug, 'requirements', 'gpt-made-up'), { code: 'BAD_INPUT' });
+  await assert.rejects(h.setRunModel(run.slug, 'nobody', null), { code: 'BAD_INPUT' });
+  await h.setRunModel(run.slug, 'requirements', 'gpt-6-sol');
+  const before = calls.length;
+  await assert.rejects(h.startRole(run.slug, 'requirements'), { code: 'MODEL_NOT_FOR_AGENT' });
+  assert.equal(calls.length, before, 'nothing ran');
+
+  // A one-run switch to an agent without the chosen model (out of tokens: "Start again on Codex") runs on that agent's
+  // default, says so, and keeps the choice.
+  await h.setRunModel(run.slug, 'requirements', 'claude-opus-5-5');
+  const switched = [];
+  const once = await (await h.startRole(run.slug, 'requirements', { agent: 'codex', onLog: (l) => switched.push(l) })).done;
+  assert.equal(once.code, 0);
+  assert.equal(once.model, null);
+  const codexRun = calls.filter((c) => c.args[0] === 'exec' && c.args.includes('codex') && c.args.includes('--json')).at(-1).args;
+  assert.ok(!codexRun.includes('-m') && !codexRun.includes('claude-opus-5-5'));
+  assert.ok(switched.some((l) => /doesn't offer claude-opus-5-5/.test(l)));
+  assert.deepEqual((await h.readRun(run.slug)).models, { requirements: 'claude-opus-5-5' });
+
+  // Cleared: back to the default.
+  assert.deepEqual(await h.setRunModel(run.slug, 'requirements', null), {});
+  assert.equal((await (await h.startRole(run.slug, 'requirements')).done).code, 0);
+  assert.ok(!agentRun().includes('--model'));
+
+  // Codex takes -m; agy keeps its own model; the list never offers agy another.
+  assert.deepEqual(agentCommand('codex', 'x', { model: 'gpt-6-sol' }).slice(-3), ['-m', 'gpt-6-sol', 'x']);
+  assert.ok(!agentCommand('codex', 'x').includes('-m'));
+  assert.ok(agentCommand('agy', 'x', { model: 'claude-opus-5-5' }).includes(AGENT_SPECS.agy.model));
+});
+
+const AUTH_LIST = '[now-sdk] Listing all credentials: \n[pdi]\n      host = https://dev000000.service-now.com\n      type = basic\n' +
+  '      default = No\n*[uat]\n      host = https://uat000000.service-now.com\n      type = oauth\n      default = Yes\n';
+
+test('installTree installs a clean worktree with the configured alias, only on the instance the guard checked', async () => {
+  let guard = { host: HOST };
+  let installCode = 0;
+  const { h, calls, base } = await setup({
+    extra: { installGuard: async () => { if (guard instanceof Error) throw guard; return guard; } },
+    host: async (cmd, args) => {
+      if (args.includes('auth') && args.includes('--list')) return { code: 0, stdout: AUTH_LIST, stderr: '' };
+      if (args.includes('install')) return { code: installCode, stdout: 'installed', stderr: installCode ? 'boom' : '' };
+      return null;
+    },
+  });
+  const run = await signedRun(h);
+  const dev = join(base, 'worktrees', run.slug, 'dev');
+  const installs = () => calls.filter((c) => c.args.includes('install'));
+
+  await assert.rejects(h.installTree(run.slug, { name: 'Sam' }), { code: 'NO_SDK_ALIAS' });
+  await h.saveSettings({ sdkAlias: 'pdi' });
+  await assert.rejects(h.installTree(run.slug, { name: 'Sam' }), { code: 'NO_SDK' });
+  put(dev, 'node_modules/@servicenow/sdk/bin/index.js', '// now-sdk');
+
+  // The alias must install to the instance the guard checks, and the guard must pass.
+  await h.saveSettings({ sdkAlias: 'uat' });
+  await assert.rejects(h.installTree(run.slug, { name: 'Sam' }), { code: 'ALIAS_MISMATCH' });
+  await h.saveSettings({ sdkAlias: 'nope' });
+  await assert.rejects(h.installTree(run.slug, { name: 'Sam' }), { code: 'NO_SDK_ALIAS' });
+  await h.saveSettings({ sdkAlias: 'pdi' });
+  guard = Object.assign(new Error('production'), { code: 'PRODUCTION' });
+  await assert.rejects(h.installTree(run.slug, { name: 'Sam' }), { code: 'PRODUCTION' });
+  guard = { host: `https://${HOST.toUpperCase()}/` };
+  assert.deepEqual(await h.installTarget(run.slug), { alias: 'pdi', aliasHost: HOST, host: HOST });
+
+  // A dirty tree matches no commit.
+  put(dev, 'src/fluent/x.now.ts', '// x');
+  await assert.rejects(h.installTree(run.slug, { name: 'Sam' }), { code: 'DIRTY' });
+  await commitAll(dev, 'x');
+  assert.equal(installs().length, 0, 'nothing was installed by a refused call');
+
+  // A failed install records nothing.
+  installCode = 1;
+  await assert.rejects(h.installTree(run.slug, { name: 'Sam' }), { code: 'INSTALL_FAILED' });
+  assert.equal((await h.readRun(run.slug)).installs.length, 0);
+
+  // A confirmed target that changed is refused.
+  installCode = 0;
+  await assert.rejects(h.installTree(run.slug, { name: 'Sam', expect: { alias: 'pdi', host: 'other.service-now.com' } }), { code: 'TARGET_CHANGED' });
+  // Turned on before the target was known: it stops to have it confirmed, and installs nothing.
+  await assert.rejects(h.installTree(run.slug, { name: 'Sam', expect: { alias: null, host: null } }), { code: 'TARGET_CHANGED', message: /before the install target was known/ });
+  assert.equal(installs().length, 1, 'only the failed install ran');
+
+  const logs = [];
+  const entry = await h.installTree(run.slug, { name: 'Sam', automatic: 'Sam', expect: { alias: 'pdi', host: HOST }, onLog: (l) => logs.push(l) });
+  const call = installs().at(-1);
+  assert.deepEqual(call.args.slice(-3), ['install', '--auth', 'pdi']);
+  assert.equal(entry.tree, 'dev');
+  assert.equal(entry.automatic, 'Sam');
+  assert.equal((await h.readRun(run.slug)).installs.at(-1).automatic, 'Sam');
+  assert.ok(logs.some((l) => /now-sdk install --auth pdi .*automatic/.test(l)));
+});
+
+test('ghRepoOf reads the GitHub repository from https, ssh and scp-style remotes, and nothing from a path', () => {
+  assert.equal(auto.ghRepoOf('https://github.com/owner/app.git'), 'owner/app');
+  assert.equal(auto.ghRepoOf('https://github.com/owner/app'), 'owner/app');
+  assert.equal(auto.ghRepoOf('git@github.com:owner/app.git'), 'owner/app');
+  assert.equal(auto.ghRepoOf('ssh://git@github.com/owner/app.git'), 'owner/app');
+  assert.equal(auto.ghRepoOf('https://git.example.com/team/app.git'), 'git.example.com/team/app');
+  assert.equal(auto.ghRepoOf('C:\\repos\\origin.git'), null);
+  assert.equal(auto.ghRepoOf('/srv/git/origin.git'), null);
+  assert.equal(auto.ghRepoOf(''), null);
+});
+
+test('openPr pushes the pr branch to origin and opens or reuses its pull request; auto-advance is recorded', async () => {
+  let openUrl = '';
+  let bare = null;
+  const ORIGIN = 'https://github.com/owner/app.git';
+  const { h, calls, base, app } = await setup({
+    push: (args) => args.map((a) => (a === 'origin' ? bare : a)),
+    host: async (cmd, args) => {
+      if (cmd !== 'gh') return null;
+      if (args[1] === 'list') return { code: 0, stdout: openUrl, stderr: '' };
+      if (args[1] === 'create') { openUrl = 'https://github.com/owner/app/pull/7'; return { code: 0, stdout: `${openUrl}\n`, stderr: '' }; }
+      return null;
+    },
+  });
+  // origin names a GitHub repository; its pushes go to a bare repository here, with the app's branch as its default.
+  bare = join(base, 'origin.git');
+  await realExec('git', ['init', '--bare', bare]);
+  await realExec('git', ['-C', app, 'remote', 'add', 'origin', ORIGIN]);
+  const main = (await realExec('git', ['-C', app, 'rev-parse', '--abbrev-ref', 'HEAD'])).stdout.trim();
+  await realExec('git', ['-C', app, 'push', '-q', bare, main]);
+  await realExec('git', ['-C', app, 'update-ref', `refs/remotes/origin/${main}`, main]);
+  await realExec('git', ['-C', app, 'remote', 'set-head', 'origin', main]);
+
+  const run = await signedRun(h);
+  await assert.rejects(h.openPr(run.slug), { code: 'NO_BRANCH' });
+  await h.mergeRun(run.slug);
+  assert.deepEqual(await h.prTargetOf(run.slug), { remote: ORIGIN, repo: 'owner/app', base: main, branch: `story/${run.slug}-pr` });
+  // Refusals push nothing and open nothing: another remote than confirmed, none confirmed, a dirty tree.
+  const pushes = () => calls.filter((c) => c.cmd === 'git' && c.args.includes('push') || c.cmd === 'gh' && c.args[1] === 'create');
+  await assert.rejects(h.openPr(run.slug, { expect: { remote: 'https://github.com/someone/else.git' } }), { code: 'TARGET_CHANGED' });
+  await assert.rejects(h.openPr(run.slug, { expect: { remote: null } }), { code: 'TARGET_CHANGED', message: /before the remote was known/ });
+  const prTree = join(base, 'worktrees', run.slug, 'pr');
+  put(prTree, 'src/fluent/y.now.ts', '// y');
+  await assert.rejects(h.openPr(run.slug), { code: 'DIRTY' });
+  rmSync(join(prTree, 'src', 'fluent', 'y.now.ts'));
+  // origin that isn't GitHub, or pushes elsewhere than it fetches from: gh couldn't be pinned to it.
+  await realExec('git', ['-C', app, 'remote', 'set-url', '--push', 'origin', 'https://github.com/someone/else.git']);
+  await assert.rejects(h.openPr(run.slug), { code: 'NO_REMOTE', message: /pushes to/ });
+  await realExec('git', ['-C', app, 'remote', 'set-url', '--delete', '--push', 'origin', 'https://github.com/someone/else.git']);
+  // The same repository fetched over https and pushed over ssh is fine.
+  await realExec('git', ['-C', app, 'remote', 'set-url', '--push', 'origin', 'git@github.com:owner/app.git']);
+  assert.equal((await h.prTargetOf(run.slug)).repo, 'owner/app');
+  await realExec('git', ['-C', app, 'remote', 'set-url', '--delete', '--push', 'origin', 'git@github.com:owner/app.git']);
+  await realExec('git', ['-C', app, 'remote', 'set-url', 'origin', bare]);
+  await assert.rejects(h.openPr(run.slug), { code: 'NO_REMOTE', message: /isn't a GitHub repository/ });
+  await realExec('git', ['-C', app, 'remote', 'set-url', 'origin', ORIGIN]);
+  assert.equal(pushes().length, 0, 'a refused call pushed nothing and opened nothing');
+
+  const pr = await h.openPr(run.slug, { automatic: 'Sam' });
+  assert.equal(pr.url, 'https://github.com/owner/app/pull/7');
+  assert.equal((await realExec('git', ['-C', bare, 'rev-parse', '--verify', `refs/heads/story/${run.slug}-pr`])).code, 0, 'the branch is on origin');
+  const create = calls.find((c) => c.cmd === 'gh' && c.args[1] === 'create');
+  // gh is pinned to origin's repository, so another remote can't take the pull request.
+  assert.deepEqual(create.args.slice(2, 8), ['--repo', 'owner/app', '--base', main, '--head', `story/${run.slug}-pr`]);
+  assert.ok(calls.filter((c) => c.cmd === 'gh').every((c) => c.args.includes('--repo')));
+  assert.match(create.args.at(-1), /auto-advance \(turned on by Sam\)/);
+  assert.equal((await h.readRun(run.slug)).pr.automatic, 'Sam');
+  assert.ok(existsSync(join(base, 'worktrees', run.slug, 'pr', '.kiwi', 'runs', run.slug, 'diff.patch')));
+
+  // A second call reuses the open pull request.
+  const creates = calls.filter((c) => c.args[1] === 'create').length;
+  await h.openPr(run.slug);
+  assert.equal(calls.filter((c) => c.args[1] === 'create').length, creates);
+
+  // Auto-advance: who turned it on, what they confirmed, and each automatic step.
+  await assert.rejects(h.setAutoAdvance(run.slug, { on: true }), { code: 'BAD_INPUT' });
+  const on = await h.setAutoAdvance(run.slug, { on: true, name: 'Sam', verifier: true, alias: 'pdi', host: HOST, remote: ORIGIN });
+  assert.deepEqual({ on: on.on, by: on.by, verifier: on.verifier, alias: on.alias }, { on: true, by: 'Sam', verifier: true, alias: 'pdi' });
+  await h.noteAutoStep(run.slug, { step: 'install dev', detail: 'abc' });
+  await h.setAutoAdvance(run.slug, { on: false, name: 'Sam' });
+  const r = await h.readRun(run.slug);
+  assert.equal(r.autoAdvance.on, false);
+  assert.deepEqual(r.autoLog.map((x) => [x.step, x.by]), [['turned on', 'Sam'], ['install dev', 'Sam'], ['turned off', 'Sam']]);
 });

@@ -1,10 +1,11 @@
 // Starting a role: prepare its working folder, point its ServiceNow server at its worktree, create its sandbox,
 // run the agent headless, then check what it changed and commit it.
+import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { AGENTS, HarnessError, git, loadSettings, sandboxPath, saveSettings, sbxPath } from './base.mjs';
-import { AGENT_SPECS, agentCommand, prepareAgent, readUsageLine, signInStatus, usageRecord } from './agents.mjs';
+import { AGENT_SPECS, agentCommand, modelRequested, prepareAgent, readUsageLine, signInStatus, usageRecord } from './agents.mjs';
 import { registerServer } from './checks.mjs';
 import { collectInstanceFacts, chosenProducts, factsJson, fillBrief, releaseLine } from './instance.mjs';
 import { redact } from './runs.mjs';
@@ -66,9 +67,31 @@ export function roleAgents(ctx) {
   return {
     agents: [...AGENTS],
     // What each agent is, and whether it has been run end to end here, for a picker's labels.
-    about: Object.fromEntries(AGENTS.map((a) => [a, { label: AGENT_SPECS[a].label, proven: AGENT_SPECS[a].proven }])),
-    roles: Object.fromEntries(Object.keys(ROLES).map((r) => [r, { default: ROLES[r].agent, current: agentFor(r, settings) }])),
+    // models: what a run may choose for a role on that agent (setRunModel); empty means the agent's default only.
+    about: Object.fromEntries(AGENTS.map((a) => [a, { label: AGENT_SPECS[a].label, proven: AGENT_SPECS[a].proven, models: AGENT_SPECS[a].models.map((m) => ({ ...m })) }])),
+    // model: the model the role asks for on its default agent when the run chooses none (null: the agent's own default).
+    roles: Object.fromEntries(Object.keys(ROLES).map((r) => [r, { default: ROLES[r].agent, current: agentFor(r, settings), model: ROLES[r].model || null }])),
   };
+}
+
+/**
+ * Chooses the model a role runs on in this run; null goes back to the role's default. Only a model one of the agents
+ * offers (AGENT_SPECS[agent].models) is accepted. The developer's test and fix rounds use the developer's choice.
+ * startRole refuses (MODEL_NOT_FOR_AGENT) when the agent the role runs on doesn't offer the chosen model.
+ */
+export function setRunModel(ctx, slug, role, model) {
+  if (!ROLES[role]) throw new HarnessError('BAD_INPUT', `No role called ${role}. Roles: ${Object.keys(ROLES).join(', ')}.`);
+  readRun(ctx, slug);
+  if (model != null && !AGENTS.some((a) => AGENT_SPECS[a].models.some((m) => m.id === model))) {
+    throw new HarnessError('BAD_INPUT', `No agent here offers a model called ${model}.`);
+  }
+  updateMeta(ctx, slug, (m) => {
+    const models = { ...m.models };
+    if (model == null) delete models[role];
+    else models[role] = model;
+    m.models = models;
+  });
+  return readRun(ctx, slug).models;
 }
 
 /** Switches the agent a role runs on from now on; null (or its default) puts it back on its default. */
@@ -82,9 +105,25 @@ export function setRoleAgent(ctx, role, agent) {
   return roleAgents(ctx);
 }
 
-/** A sandbox is made for one agent, so a role on an agent other than its default gets a sandbox of its own. */
+/**
+ * A sandbox is made for one agent, so a role on an agent other than its default gets a sandbox of its own.
+ * Names are cut short for sbx. A run name that doesn't fit keeps its first part plus a hash of the whole name,
+ * so two runs whose names start the same never share a sandbox (and its folders). Short names are unchanged.
+ */
 export function sandboxName(slug, role, agent = ROLES[role]?.agent) {
-  return `sd-${slug}`.slice(0, 40).replace(/-+$/, '') + `-${role}` + (agent && agent !== ROLES[role]?.agent ? `-${agent}` : '');
+  const full = `sd-${slug}`;
+  const base = full.length <= 40 ? full
+    : `${full.slice(0, 33).replace(/-+$/, '')}-${createHash('sha256').update(String(slug)).digest('hex').slice(0, 6)}`;
+  return base + `-${role}` + (agent && agent !== ROLES[role]?.agent ? `-${agent}` : '');
+}
+
+/** True when an sbx ls row lists folders and none of them is this role's folder: the sandbox belongs to another run. */
+export function sandboxOfOtherRun(row, roleDir) {
+  const norm = (x) => x.trim().replace(/:(\/work|ro)$/, '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  // sbx ls pads its columns with two or more spaces; the workspace column is a comma-separated list of folders.
+  const column = row.split(/\s{2,}/).find((c) => /^(?:[A-Za-z]:[\\/]|\/)/.test(c.trim()));
+  if (!column) return false;
+  return !column.split(/,\s*/).map(norm).includes(norm(roleDir));
 }
 
 /**
@@ -274,11 +313,26 @@ function preconditions(ctx, slug, role, round) {
  * Starts one role. Returns { done, stop } at once; done resolves { code, problems } when the agent stops and its
  * changes are checked and committed. onLog gets every line of progress.
  */
-export async function startRole(ctx, slug, role, { onLog = () => {}, round = null, agent: override = null } = {}) {
+export async function startRole(ctx, slug, role, { onLog = () => {}, round = null, agent: override = null, automatic = null } = {}) {
   if (!ROLES[role]) throw new HarnessError('BAD_INPUT', `No role called ${role}. Roles: ${Object.keys(ROLES).join(', ')}.`);
   const settings = loadSettings(ctx);
   const agent = agentFor(role, settings, override);
   const run = preconditions(ctx, slug, role, round);
+  // The run's choice of model for the role, else the role's own (only on its default agent), else the agent's default.
+  // A choice the agent doesn't offer is refused, except on a one-run switch ({ agent }, for example after running out
+  // of tokens): that run goes on the other agent's own default and says so, and the choice stays for the next run.
+  let chosen = run.models?.[role] || null;
+  let skipped = null;
+  if (chosen && !AGENT_SPECS[agent].models.some((m) => m.id === chosen)) {
+    if (!override) {
+      throw new HarnessError('MODEL_NOT_FOR_AGENT', `This run asks for ${chosen} for ${role}, which ${AGENT_SPECS[agent].label} doesn't offer. ` +
+        `Choose one of its models (or the default) for ${role}, or switch it back to the agent that offers ${chosen}.`);
+    }
+    skipped = chosen;
+    chosen = null;
+  }
+  const model = chosen || (agent === ROLES[role].agent ? ROLES[role].model : null) || null;
+  const requested = modelRequested(agent, model);
   // A test round tests what is on the instance, so the installed commit must be the dev worktree's current one.
   let testRound = null;
   if (round === 'test') {
@@ -359,7 +413,12 @@ export async function startRole(ctx, slug, role, { onLog = () => {}, round = nul
       else onLog('! no "firecrawl" server is registered with sbx, so the crawler has no way to read pages. Add it (see the setup check), or expect a brief with nothing sourced');
     }
 
-    const exists = (await ctx.exec(sbx, ['ls'])).stdout.split(/\r?\n/).some((l) => l.split(/\s+/)[0] === name);
+    const row = (await ctx.exec(sbx, ['ls'])).stdout.split(/\r?\n/).find((l) => l.split(/\s+/)[0] === name);
+    const exists = Boolean(row);
+    if (exists && sandboxOfOtherRun(row, roleDir)) {
+      throw new HarnessError('SANDBOX_OF_OTHER_RUN', `Sandbox ${name} already exists with another run's folders attached, so ${role} won't run in it. ` +
+        `Remove it (sbx rm --force ${name}) and start ${role} again.`);
+    }
     if (!exists) {
       const mounts = [roleDir, ...(tree ? [`${tree}:${settings.sandboxRoot}`] : []), `${settings.kiwiRoot}:ro`];
       const r = await step(`creating sandbox ${name}`, ['create', '--name', name, '--static-mcp', staticMcp, AGENT_SPECS[agent].sbx, ...mounts], { timeout: 10 * 60_000 });
@@ -401,7 +460,9 @@ export async function startRole(ctx, slug, role, { onLog = () => {}, round = nul
       // the default instance, go only into this role's agent process, and are never logged.
       for (const [k, v] of Object.entries(login)) env.push('-e', `${k}=${v}`);
     }
-    const agentArgs = agentCommand(agent, text, { model: agent === spec.agent ? spec.model : null });
+    const agentArgs = agentCommand(agent, text, { model });
+    if (skipped) onLog(`! ${AGENT_SPECS[agent].label} doesn't offer ${skipped}, chosen for ${role} in this run: this run uses ${agent}'s default`);
+    onLog(`> model: ${requested || `${agent}'s default`}${chosen ? ' (chosen for this run)' : ''}`);
     let limitLine = null;
     // Usage as each agent reports it: Claude's final result line (with a price), Codex's turns, agy's result event.
     const tally = {};
@@ -456,6 +517,8 @@ export async function startRole(ctx, slug, role, { onLog = () => {}, round = nul
     const runDir = p.runDir(spec.tree || 'story');
     // Every run leaves its usage, whatever the agent: tokens, time and, where the agent gives one, the list price.
     const usage = usageRecord(agent, tally, elapsed);
+    // The model asked for (null: the CLI's own default). What the log reports it ran on stays as the agent wrote it.
+    if (usage) usage.model_requested = requested;
     // A round keeps its own usage file, so a round never overwrites the first run's numbers.
     const key = testRound ? `${role}:test` : fixRound ? `${role}:fix${fixRound.n}` : role;
     if (usage) {
@@ -489,7 +552,7 @@ export async function startRole(ctx, slug, role, { onLog = () => {}, round = nul
       await commitRunFolder(ctx, slug, spec.tree || 'story', `${role}: ${slug}`);
     }
     updateMeta(ctx, slug, (m) => {
-      m.roles = { ...m.roles, [key]: { code: r.code, agent, finished: ctx.now().toISOString(), problems, needsInstall, limited, ...(sourced === null ? {} : { sourced }) } };
+      m.roles = { ...m.roles, [key]: { code: r.code, agent, model: requested, ...(automatic ? { automatic } : {}), finished: ctx.now().toISOString(), problems, needsInstall, limited, ...(sourced === null ? {} : { sourced }) } };
       // Only a round the agent finished counts against the limit: one cut short by its usage limit or an API error
       // (a non-zero exit) is started again, and its partial work stays committed for the next run to pick up.
       if (fixRound && r.code === 0 && !limited) m.fixRounds = { ...m.fixRounds, [role]: fixRound.n };
@@ -500,7 +563,7 @@ export async function startRole(ctx, slug, role, { onLog = () => {}, round = nul
         ? `> next: merge (node harness/cli.mjs merge ${slug}), install the pr worktree, record it with --tree pr, then start tester-2`
         : `> needs an install: run now-sdk install${settings.sdkAlias ? ` --auth ${settings.sdkAlias}` : ''} in ${p.tree('dev')}, record it, then start the developer's test round`);
     }
-    return { code: r.code, agent, problems, needsInstall, limited, ...(sourced === null ? {} : { sourced }) };
+    return { code: r.code, agent, model: requested, problems, needsInstall, limited, ...(sourced === null ? {} : { sourced }) };
   })();
 
   return {

@@ -86,6 +86,35 @@ A run is a folder `.kiwi/runs/<slug>/` in the app repo, as in kiwi-team.
   build rewrites them; any other conflict undoes the merge (`MERGE_CONFLICT`) for a person to resolve. Refused
   (`DIRTY`) while dev, acceptance or pr has uncommitted changes; `BUILD_FAILED` leaves the merge commits but commits
   nothing after them. Each merge is kept in `readRun(slug).merges`. `tree` is the pr worktree's path, to install from.
+- `installTarget(slug, { tree = 'dev' }) -> { alias, aliasHost, host }`: where `installTree` would install, without
+  installing. `alias` is `settings.sdkAlias`; `aliasHost` is that alias's host in `now-sdk auth --list` (run with the
+  worktree's own now-sdk); `host` is the instance the kiwistack guard checks. Refusals: `NO_SDK_ALIAS`, `NO_BRANCH`,
+  `NO_SDK` (no now-sdk in the worktree: `error.command` is the `npm ci` to run), `SDK_AUTH_UNREADABLE`, `PRODUCTION`,
+  `INSTANCE_UNREACHABLE`, and `ALIAS_MISMATCH` when the alias and the guarded instance differ. Nothing is installed
+  unless they are the same development instance.
+- `installTree(slug, { tree = 'dev', name, automatic?, expect?, onLog }) -> { commit, tree, by, at, automatic }`:
+  installs a worktree from this computer (`now-sdk install --auth <alias>` in it, which uploads what was built
+  there and builds nothing), then `recordInstall`s it as `name`'s. The credentials stay in now-sdk's own store on the
+  host; nothing goes into a sandbox. Refused (`DIRTY`) with uncommitted changes, by every `installTarget` refusal,
+  `INSTALL_FAILED` on a non-zero exit, and `TARGET_CHANGED` when `expect: { alias, host }` (what a person confirmed
+  earlier) differs from the target now, or the worktree's commit moved during the install. `automatic`: the name of
+  whoever turned auto-advance on, when auto-advance started it; it is kept on the install entry.
+- `prTargetOf(slug) -> { remote, base, branch }`: where `openPr` would push and open the pull request. `remote` is
+  origin's URL with any user name or token taken out; `base` is origin's default branch (from `origin/HEAD`, else
+  `gh repo view`; `NO_BASE` if neither says). Before the merge it reads the story worktree, with the branch the merge
+  will cut.
+- `openPr(slug, { automatic?, expect?, onLog }) -> { url, branch, base, commit, at, automatic }`: pushes the pr branch
+  to origin (`git push -u`, never forced; `PUSH_FAILED`), reuses an open pull request for it or opens one with
+  `gh pr create` (`GH_FAILED`), then `recordPr`s it. Refused (`DIRTY`) with uncommitted changes other than
+  `diff.patch`, and (`TARGET_CHANGED`) when `expect: { remote }` differs from origin now, or `expect` is given with
+  no remote. The pull request's body says when auto-advance opened it.
+- Auto-advance. `setAutoAdvance(slug, { on, name, verifier, alias, host, remote, stopped? })` saves
+  `readRun(slug).autoAdvance = { on, by, at, verifier, alias, host, remote }` (what was confirmed when it was turned
+  on); off, it keeps those and adds `offBy`, `offAt` and `stopped: { code, text }` when it turned itself off.
+  `noteAutoStep(slug, { step, detail })` adds to `readRun(slug).autoLog` (each `{ step, detail?, by, at }`, the last
+  200). The harness takes no step by itself: the app decides the next step and calls `installTree`, `startRole`,
+  `mergeRun`, `openPr` and `runGate` with `automatic`, and those record it (`installs[]`, `merges[]`, `pr`, `gate`
+  and `roles[key].automatic`).
 - `startRole(slug, 'developer', { round: 'test', onLog })`: the developer's test round. It runs its ATF suite on the
   instance, fixes what fails and rebuilds, but can't install. Refused (`NOT_INSTALLED`) unless the last recorded
   install is the dev worktree's current commit. Its result is stored as `roles['developer:test']`.
@@ -101,14 +130,26 @@ A run is a folder `.kiwi/runs/<slug>/` in the app repo, as in kiwi-team.
   `readRun(slug).fixRounds`, and each round's usage in `usage-<role>-fix<n>.json`. Merge again after the rounds.
 - Agents. Each role has a default agent: Claude for the crawler, requirements and the developer, Codex for the testers and the
   reviewer. `AGENTS` is `claude` and `codex`, sbx's built-in agents that run headless here.
-  - `roleAgents() -> { agents, roles: { [role]: { default, current } } }`.
+  - `roleAgents() -> { agents, about: { [agent]: { label, proven, models } }, roles: { [role]: { default, current, model } } }`.
+    `models` is what a run may choose on that agent (`{ id, label, proven? }`; empty: the agent's default only), and
+    a role's `model` is what it asks for on its default agent when the run chooses none (`null`: the agent's default).
   - `setRoleAgent(role, agent | null)`: switches a role from now on, for example when Codex is out of tokens. It's saved as
     `settings.agents`; `null` puts the role back on its default.
   - `startRole(slug, role, { agent })`: switches it for this run only.
   - A role on another agent gets its own sandbox (`sd-<slug>-<role>-<agent>`). It gets its role file under the name
     that agent reads (`CLAUDE.md` or `AGENTS.md`).
+  - Sandbox names are `sd-<slug>-<role>`, cut short for sbx: a slug over 37 characters keeps its first part plus a
+    6-character hash of the whole slug, so runs whose names start the same never share a sandbox.
   - A tester or reviewer on the developer's agent logs a warning: its findings are no longer independent of the build.
   - `roles[role].agent` records which agent ran.
+- Models, per run. `setRunModel(slug, role, model | null)` chooses the model a role runs on in this run, saved in the
+  run's meta and returned by `readRun(slug).models` (`{ [role]: model }`); `null` goes back to the role's default. Only
+  a model an agent offers is accepted (`BAD_INPUT` otherwise): Claude's `claude-opus-5-5`, `claude-sonnet-5-5`,
+  `claude-haiku-5-5`, `claude-fable-5-2` (`--model`), and Codex's ids from `codex debug models` (`-m`, not run here
+  yet). agy and Muse run on their own model only. The developer's test and fix rounds use the developer's choice.
+  `startRole` refuses (`MODEL_NOT_FOR_AGENT`) when the agent the role runs on doesn't offer the chosen model.
+  `roles[key].model` and the usage file's `model_requested` record the model asked for on the command line (`null`:
+  the CLI's own default); what the agent's log reports it ran on (Claude's `modelUsage`) stays as written.
 - `sandboxesOf(slug, { check }) -> [{ role, agent, current, sandbox, exists, status, signedIn, setUp, command }]`. A
   run's sandboxes: each role on its current agent, plus any sandbox it has on another agent. Without `check` nothing
   is started and `signedIn` is null. With `check: true` each existing sandbox is asked (a stopped one starts for it);
@@ -130,5 +171,6 @@ A run is a folder `.kiwi/runs/<slug>/` in the app repo, as in kiwi-team.
   committed. Refusals: `NO_INSTANCE_CHECK`, `BRIEF_NOT_CHECKED`, `NOT_SIGNED_OFF`, `NO_BRANCH` (`tester-2` before a merge), `NO_PR`
   (`reviewer` before `recordPr`), `NOT_INSTALLED`, `BAD_INPUT` (a round the role doesn't have), `NOT_SIGNED_IN` (a Codex
   or agy sandbox not yet signed in), `NOT_SET_UP` (muse not installed in its sandbox: a person installs it) and
-  `SETUP_FAILED` (installing agy failed). These three carry `error.command`, the command the person runs in a
+  `SETUP_FAILED` (installing agy failed), `SANDBOX_OF_OTHER_RUN` (a sandbox with this role's name has another run's
+  folders attached: remove it with `sbx rm --force <sandbox>` and start again). These three carry `error.command`, the command the person runs in a
   terminal to fix it, such as `sbx exec -it <sandbox> codex login --device-auth`; the message says the rest.

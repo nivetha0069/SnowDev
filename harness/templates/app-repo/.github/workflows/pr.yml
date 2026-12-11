@@ -27,5 +27,13 @@ jobs:
         run: npm ci
       - name: Build the app
         run: npx now-sdk build
+      # Tester-1 writes one file per criterion (ac1.now.ts, ac2.now.ts, ...), or one acceptance.now.ts: either passes.
       - name: The tester's acceptance tests are in the pull request
-        run: test -f src/fluent/acceptance/acceptance.now.ts
+        run: |
+          shopt -s nullglob
+          files=(src/fluent/acceptance/*.now.ts)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::No acceptance tests: src/fluent/acceptance/ has no .now.ts file."
+            exit 1
+          fi
+          echo "${#files[@]} acceptance test file(s): ${files[*]}"
