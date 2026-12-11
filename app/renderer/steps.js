@@ -131,6 +131,9 @@ export function nextAuto(run, { qa = null, verifier = false, postReview = true }
     }
     case 'record-pr': case 'record-pr-again': {
       if (!qa) return { stop: 'qa', text: 'Tester 2 finished without a qa.md on the merged branch. Look at its lane.' };
+      if (!qaFailing(qa) && qa.other > 0 && qa.passed > 0) {
+        return { stop: 'qa', text: `Tester 2 disabled ${qa.other} acceptance ${qa.other === 1 ? 'test' : 'tests'} or gave no clear result, and the rest passed. Accept those in fixes.md, or look at qa.md, then open the pull request yourself.` };
+      }
       if (qaFailing(qa) || qa.other > 0 || qa.passed === 0) return { stop: 'qa', text: 'Tester 2\'s qa.md doesn\'t say clearly that every test passed. Read it before the pull request is opened.' };
       return { do: 'open-pr' };
     }

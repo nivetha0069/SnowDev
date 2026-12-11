@@ -90,7 +90,7 @@ export function verdictPills(run, texts) {
       id: 'qa', label: 'QA', file: 'qa.md',
       kind: qaFailing(q) ? 'bad' : !total ? 'none' : q.other ? 'warn' : 'good',
       text: !total ? (q.verdict === 'fail' ? 'verdict fail, no per-criterion results' : 'no acceptance test results')
-        : `${q.passed} of ${total} acceptance tests passed${q.failed ? `, ${q.failed} failed` : ''}${q.other ? `, ${q.other} not run` : ''}`,
+        : `${q.passed} of ${total} acceptance tests passed${q.failed ? `, ${q.failed} failed` : ''}${q.other ? `, ${q.other} disabled or unclear` : ''}`,
     });
   }
   for (const [id, label, file] of [['review', 'Review', 'review.md'], ['security', 'Security', 'security.md'], ['slop', 'Slop', 'slop.md']]) {

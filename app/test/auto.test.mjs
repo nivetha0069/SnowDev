@@ -61,8 +61,10 @@ test('a qa.md in the tester\'s own shape (plain AC lines, disabled tests, a FAIL
   const verdictOnly = { passed: 0, failed: 0, other: 0, verdict: 'fail' };
   assert.deepEqual(nextAuto(base, { qa: verdictOnly }), { do: 'start', lane: 'developer:fix' });
   assert.match(nextAuto({ ...base, fixRounds: { developer: 2 } }, { qa: verdictOnly }).text, /found that the build fails/);
-  // Disabled tests alone aren't failures to fix: a person decides.
-  assert.equal(nextAuto(base, { qa: { passed: 2, failed: 0, other: 1, verdict: null } }).stop, 'qa');
+  // Disabled tests alone aren't failures to fix: a person decides, told which.
+  const disabled = nextAuto(base, { qa: { passed: 2, failed: 0, other: 1, verdict: null } });
+  assert.equal(disabled.stop, 'qa');
+  assert.match(disabled.text, /disabled 1 acceptance test .*fixes\.md/);
   assert.equal(nextAuto(base, { qa: { passed: 3, failed: 0, other: 0, verdict: 'fail' } }).do, 'start');
 });
 

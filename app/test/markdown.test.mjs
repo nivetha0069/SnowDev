@@ -257,7 +257,7 @@ The AC lines record ATF's reported outcomes. AC4 still has an open part.
 test('qaResults reads the tester\'s own shape: plain AC lines, disabled tests, the verdict; prose and other sections don\'t count', () => {
   assert.deepEqual(qaResults(REAL_QA), { passed: 7, failed: 8, other: 7, verdict: 'fail' });
   const pill = verdictPills(null, { 'qa.md': REAL_QA })[0];
-  assert.deepEqual([pill.kind, pill.text], ['bad', '7 of 22 acceptance tests passed, 8 failed, 7 not run']);
+  assert.deepEqual([pill.kind, pill.text], ['bad', '7 of 22 acceptance tests passed, 8 failed, 7 disabled or unclear']);
   // Bold ids, a dash, and tables: by the first status word on a line, by the last cell with one in a row.
   assert.deepEqual(qaResults('## ATF\n**AC1** \u2014 passed\n* AC2 - errored\n| AC3 | Approval fails without a manager | passed |\n| AC4 | Escalation | failed |\n| --- | --- | --- |'),
     { passed: 2, failed: 2, other: 0, verdict: null });

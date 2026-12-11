@@ -7,7 +7,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { HarnessError, git, gitOrThrow, loadSettings } from './base.mjs';
-import { changedFiles, npmCli, readRun, recordInstall, recordPr, runPaths, treeCommit, updateMeta } from './runs.mjs';
+import { changedFiles, foreignNative, npmCli, readRun, recordInstall, recordPr, runPaths, treeCommit, updateMeta } from './runs.mjs';
 
 const listed = (files) => `${files.slice(0, 5).join(', ')}${files.length > 5 ? ', ...' : ''}`;
 // A remote URL can carry a token (https://user:token@host/...): it is never stored or shown with it.
@@ -59,6 +59,12 @@ async function hostSdk(ctx, slug, tree, wt, onLog = () => {}) {
   const r = await (npm ? ctx.exec(process.execPath, [npm, ...args], { cwd: dir, timeout: 15 * 60_000, onLine: onLog }) : ctx.exec('npm', args, { cwd: dir, timeout: 15 * 60_000, onLine: onLog }));
   if (r.code !== 0 || !existsSync(sdk)) {
     throw new HarnessError('NO_SDK', `Installing now-sdk for this computer failed (npm ci in ${dir}): ${(r.stderr || r.stdout || 'no now-sdk in the lock file').trim().split(/\r?\n/).slice(-3).join(' ')}`);
+  }
+  // A lock file written on one platform can leave out the others' native parts (npm/cli#4828): then now-sdk can't load
+  // here either. Not stamped, so the next try installs again.
+  const foreign = foreignNative(dir);
+  if (foreign) {
+    throw new HarnessError('NO_SDK', `The ${tree} worktree's package-lock.json has no native packages for this computer (${process.platform}), only ${foreign.slice(0, 3).join(', ')}, so now-sdk can't run here. Regenerate the lock file with npm install on a computer that lists every platform, or install by hand.`);
   }
   writeFileSync(stampFile, stamp);
   return sdk;

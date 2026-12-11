@@ -1003,6 +1003,7 @@ const AUTH_LIST = '[now-sdk] Listing all credentials: \n[pdi]\n      host = http
 test('installTree installs a clean worktree with the configured alias, only on the instance the guard checked', async () => {
   let guard = { host: HOST };
   let installCode = 0;
+  let lockLacksThisPlatform = false;
   const npmRuns = [];
   const { h, calls, base } = await setup({
     extra: { installGuard: async () => { if (guard instanceof Error) throw guard; return guard; } },
@@ -1011,6 +1012,8 @@ test('installTree installs a clean worktree with the configured alias, only on t
       if ((cmd === 'npm' || /npm-cli\.js$/.test(args[0] || '')) && args.includes('ci')) {
         npmRuns.push(opts.cwd);
         put(opts.cwd, 'node_modules/@servicenow/sdk/bin/index.js', '// now-sdk for this computer');
+        const other = process.platform === 'linux' ? 'win32' : 'linux';
+        put(opts.cwd, `node_modules/@napi-rs/keyring-${lockLacksThisPlatform ? other : process.platform}-x64/package.json`, '{}');
         return { code: 0, stdout: 'added 1 package', stderr: '' };
       }
       if (args.includes('auth') && args.includes('--list')) return { code: 0, stdout: AUTH_LIST, stderr: '' };
@@ -1084,6 +1087,17 @@ test('installTree installs a clean worktree with the configured alias, only on t
   await commitAll(dev, 'lock');
   await h.installTree(run.slug, { name: 'Sam' });
   assert.equal(npmRuns.length, 2);
+
+  // A lock file without this computer's native packages (npm/cli#4828): refused, nothing installed, not cached.
+  rmSync(hostCopy, { recursive: true, force: true });
+  lockLacksThisPlatform = true;
+  const before = installs().length;
+  await assert.rejects(h.installTree(run.slug, { name: 'Sam' }), { code: 'NO_SDK', message: /no native packages for this computer/ });
+  assert.equal(installs().length, before);
+  assert.equal(existsSync(join(hostCopy, '.stamp')), false);
+  lockLacksThisPlatform = false;
+  await h.installTree(run.slug, { name: 'Sam' });
+  assert.equal(npmRuns.length, 4, 'tried again, then installed');
 });
 
 test('foreignNative: packages a sandbox installed for another platform are found; this platform\'s, or none, are fine', () => {
