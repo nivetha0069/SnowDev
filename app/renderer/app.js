@@ -1034,7 +1034,9 @@ function attachTerminal(s, slot) {
         if (s.first) { api.termWrite(s.id, `${s.first}\r`); s.first = null; }
         s.term.onData((d) => { if (s.alive) api.termWrite(s.id, d); });
         s.term.onResize(({ cols, rows }) => { if (s.alive) api.termResize(s.id, cols, rows); });
-        new ResizeObserver(() => { if (s.host.isConnected && s.host.offsetWidth) { try { s.fit.fit(); } catch { /* hidden */ } } }).observe(s.host);
+        // Kept on the terminal so endTerminal can disconnect it: an observer left behind keeps the old host alive.
+        s.resize = new ResizeObserver(() => { if (s.host.isConnected && s.host.offsetWidth) { try { s.fit.fit(); } catch { /* hidden */ } } });
+        s.resize.observe(s.host);
       } catch (e) {
         s.ended = true;
         s.term.write(`\x1b[31m${e.message}\x1b[0m\r\n`);
@@ -1052,6 +1054,8 @@ async function endTerminal(slug) {
   const s = state.terms.get(slug);
   if (!s) return;
   state.terms.delete(slug);
+  s.resize?.disconnect();
+  s.resize = null;
   if (s.alive && s.id) await api.termClose(s.id).catch(() => {});
   s.term.dispose();
 }
@@ -1534,6 +1538,7 @@ function drawLane(board, lane) {
     } else {
       const log = h('ul.log', { 'aria-live': 'polite' });
       for (const l of lines) for (const e of l.entries) log.append(logItem(e));
+      trimFeed(log);
       if (!log.children.length) log.append(h('li.text', 'Waiting for the first output…'));
       parts.push(log);
       requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
@@ -1597,6 +1602,22 @@ function verdictBox(board) {
     h('button.btn.small', { type: 'button', onclick: () => go({ name: 'run', slug: board.slug, tab: 'overview', file: 'verify.md' }) }, 'Read verify.md'));
 }
 
+// A long build writes thousands of lines. The app keeps the last MAX_LINES of them (as the main process does), and the
+// summary feed shows the last MAX_FEED_ITEMS entries; "Show everything" has all the lines that are kept.
+const MAX_LINES = 3000;
+const MAX_FEED_ITEMS = 800;
+const EARLIER_NOTE = 'Earlier entries are hidden here. "Show everything" has the last 3,000 lines of output.';
+
+/** Drops the oldest feed entries past the cap, and says so once at the top. */
+function trimFeed(log) {
+  const note = log.querySelector(':scope > li.earlier');
+  let over = log.children.length - (note ? 1 : 0) - MAX_FEED_ITEMS;
+  if (over <= 0) return;
+  let first = note ? note.nextElementSibling : log.firstElementChild;
+  while (over-- > 0 && first) { const next = first.nextElementSibling; first.remove(); first = next; }
+  if (!note) log.prepend(h('li.text.earlier', EARLIER_NOTE));
+}
+
 function logItem(e) {
   const cls = e.kind === 'feed' ? (e.icon || 'tool') : e.kind;
   return h(`li.${cls}`, e.text);
@@ -1623,6 +1644,7 @@ api.onRole((p) => {
   if (!lane || !lane.session) return;
   if (p.type === 'line') {
     lane.session.lines.push(p.line);
+    if (lane.session.lines.length > MAX_LINES) lane.session.lines.splice(0, lane.session.lines.length - MAX_LINES);
     const log = lane.el.querySelector('ul.log');
     const raw = lane.el.querySelector('pre.raw');
     if (log && !lane.raw) {
@@ -1630,11 +1652,14 @@ api.onRole((p) => {
       if (waiting && p.line.entries.length) waiting.remove();
       const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
       for (const e of p.line.entries) log.append(logItem(e));
+      trimFeed(log);
       if (atBottom) log.scrollTop = log.scrollHeight;
       const count = lane.el.querySelector('.lane-foot .quiet');
       if (count) count.textContent = `${lane.session.lines.length} lines of output`;
     } else if (raw && lane.raw) {
       raw.append(`${p.line.raw}\n`);
+      // Every so often, cut the full text back to the lines that are kept.
+      if (raw.childNodes.length > MAX_LINES + 500) raw.textContent = lane.session.lines.map((l) => `${l.raw}\n`).join('');
       raw.scrollTop = raw.scrollHeight;
     } else {
       drawLane(board, lane);

@@ -67,7 +67,20 @@ function startBackend(demo) {
   return ready;
 }
 
-const wrap = (fn) => async (_e, ...a) => {
+/**
+ * Whether an IPC message came from the Stott window's own page, and from its top frame: no other page or frame (there
+ * are none today, and remote content is blocked) may call the harness, start roles or use the terminals.
+ */
+const fromWindow = (e) => {
+  if (!win || win.isDestroyed() || e.sender !== win.webContents) return false;
+  const f = e.senderFrame, top = win.webContents.mainFrame;
+  return !f || (f.processId === top.processId && f.routingId === top.routingId);
+};
+const NOT_ALLOWED = { ok: false, code: 'NOT_ALLOWED', message: 'Only the Stott window can ask for that.' };
+
+/** Every handle() goes through this: the sender check, the backend once it is ready, and errors as { ok: false }. */
+const wrap = (fn) => async (e, ...a) => {
+  if (!fromWindow(e)) return NOT_ALLOWED;
   try {
     return await fn(await ready, ...a);
   } catch (e) {
@@ -153,10 +166,12 @@ function openTerminal(dir, { dashboard = false } = {}) {
     if (hasWt) {
       launch(join(apps, 'wt.exe'), ['-w', 'new', '-d', dir, ...(dashboard ? ps : [])], opts);
     } else {
-      // start gives PowerShell a console window of its own; spawned directly it would find no input and exit.
-      // dir is a folder that exists, and a Windows path holds no quote marks, so quoting it is enough.
-      launch(process.env.ComSpec || 'cmd.exe', ['/d', '/c', `start "Stott" /D "${dir}" ${ps.join(' ')}`],
-        { ...opts, windowsVerbatimArguments: true });
+      // start gives PowerShell a console window of its own; spawned directly it would find no input and exit. The
+      // folder goes in through an environment variable inside quotes, never into the command text: cmd expands it,
+      // and inside quotes &, ^, %, | and < > in a folder name stay plain characters. A Windows path can't hold ".
+      if (dir.includes('"')) throw new Error('The folder name has a quote mark in it.');
+      launch(process.env.ComSpec || 'cmd.exe', ['/d', '/c', `start "Stott" /D "%STOTT_TERMINAL_DIR%" ${ps.join(' ')}`],
+        { ...opts, env: { ...process.env, STOTT_TERMINAL_DIR: dir }, windowsVerbatimArguments: true });
     }
   } else if (process.platform === 'darwin') {
     launch('open', ['-a', 'Terminal', dir], opts);
@@ -173,12 +188,9 @@ let ptyLib = null;
 try { ptyLib = createRequire(import.meta.url)('node-pty'); } catch { /* no in-app terminal */ }
 const terms = new Map();
 let nextTerm = 1;
-const fromWindow = (e) => win && e.sender === win.webContents;
 const size = (n, max) => Math.max(2, Math.min(max, Math.floor(Number(n)) || 0));
-const ownWindow = (fn) => (e, ...a) => (fromWindow(e) ? fn(e, ...a)
-  : { ok: false, code: 'NOT_ALLOWED', message: 'Only the Stott window can use its terminals.' });
 
-ipcMain.handle('term-open', ownWindow(wrap(async (_b, dir, cols, rows) => {
+ipcMain.handle('term-open', wrap(async (_b, dir, cols, rows) => {
   if (!ptyLib) return { ok: false, code: 'NO_PTY', message: 'This copy of Stott has no terminal of its own; open one in a new window instead.' };
   if (typeof dir !== 'string' || !existsSync(dir) || !statSync(dir).isDirectory()) return { ok: false, code: 'NO_FOLDER', message: "That folder doesn't exist." };
   const shell = process.platform === 'win32' ? 'powershell.exe' : process.env.SHELL || '/bin/bash';
@@ -193,17 +205,17 @@ ipcMain.handle('term-open', ownWindow(wrap(async (_b, dir, cols, rows) => {
     if (!win?.isDestroyed()) win?.webContents.send('term', { id, type: 'exit', code: exitCode });
   });
   return ok({ id, shell, dir });
-})));
+}));
 ipcMain.on('term-write', (e, id, data) => { if (fromWindow(e)) terms.get(id)?.write(String(data)); });
 ipcMain.on('term-resize', (e, id, cols, rows) => {
   if (!fromWindow(e)) return;
   try { terms.get(id)?.resize(size(cols, 500), size(rows, 200)); } catch { /* it has just exited */ }
 });
-ipcMain.handle('term-close', ownWindow(wrap(async (_b, id) => {
+ipcMain.handle('term-close', wrap(async (_b, id) => {
   const p = terms.get(id);
   if (p) { terms.delete(id); try { p.kill(); } catch { /* already gone */ } }
   return ok(true);
-})));
+}));
 const closeTerminals = () => { for (const p of terms.values()) { try { p.kill(); } catch { /* already gone */ } } terms.clear(); };
 
 ipcMain.handle('open-terminal', wrap(async (_b, path, dashboard) => {
@@ -279,8 +291,8 @@ async function runScreenshots(dir) {
   mkdirSync(dir, { recursive: true });
   const waitFor = (name) => new Promise((res, rej) => {
     const timer = setTimeout(() => rej(new Error(`screen ${name} never said it was ready`)), 60_000);
-    const listener = (_e, msg) => {
-      if (msg?.name !== name) return;
+    const listener = (e, msg) => {
+      if (!fromWindow(e) || msg?.name !== name) return;
       clearTimeout(timer);
       ipcMain.removeListener('screenshot-ready', listener);
       if (msg.error) rej(new Error(`${name}: ${msg.error}`));
@@ -305,6 +317,16 @@ async function runScreenshots(dir) {
     if (img.isEmpty()) throw new Error(`${step.name}: the capture is empty`);
     writeFileSync(join(dir, `${step.name}.png`), img.toPNG());
     console.log(`saved ${step.name}.png`);
+    // STOTT_SCREEN_TEXT=<folder>: also each screen's text and its element outline, to compare two versions of the app
+    // screen by screen (the pictures differ on every run, by their dates).
+    if (process.env.STOTT_SCREEN_TEXT) {
+      const t = await win.webContents.executeJavaScript(`(() => {
+        const walk = (el, d) => [' '.repeat(d) + el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + [...el.classList].map((c) => '.' + c).join(''), ...[...el.children].flatMap((c) => walk(c, d + 1))];
+        return document.querySelector('.shell').innerText + '\\n\\n----\\n' + walk(document.querySelector('.shell'), 0).join('\\n');
+      })()`);
+      mkdirSync(process.env.STOTT_SCREEN_TEXT, { recursive: true });
+      writeFileSync(join(process.env.STOTT_SCREEN_TEXT, `${step.name}.txt`), t);
+    }
   }
   if (errors.length) throw new Error(`console errors:\n${errors.join('\n')}`);
 }

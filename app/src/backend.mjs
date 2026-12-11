@@ -1,10 +1,13 @@
 // The app's side of the harness, with no Electron in it: which harness (real or demo), the calls the screens may
 // make, and the roles that are running, with a log buffer each so the run board can be reopened mid-run.
 // Every result crosses IPC as { ok, value } or { ok: false, code, message }, because Electron drops an error's code.
-import { createHarness } from '../../harness/index.mjs';
+import * as harnessIndex from '../../harness/index.mjs';
 import { createRun as harnessCreateRun } from '../../harness/src/runs.mjs';
 import { describeLine } from './feed.mjs';
 import { createDemo } from './demo.mjs';
+import { createHostExec } from './host-exec.mjs';
+
+const { createHarness } = harnessIndex;
 
 /** The board's lanes. 'developer:test' is the developer's test round: startRole(slug, 'developer', { round: 'test' }). */
 export const ROLES = ['crawler', 'requirements', 'developer', 'developer:test', 'tester-1', 'tester-2', 'reviewer', 'verifier'];
@@ -48,17 +51,22 @@ export function asResult(promise) {
  */
 export async function createBackend({ demo = false, send = () => {}, demoOptions = {}, harness: given = null } = {}) {
   const d = demo ? await createDemo(demoOptions) : null;
-  const harness = d ? d.harness : given || createHarness(); // tests pass a fake harness
+  // tests pass a fake harness; the real one runs its node commands on the computer's own node (host-exec.mjs)
+  const harness = d ? d.harness : given || createHarness({ exec: createHostExec() });
   const sessions = new Map();
   const key = (slug, role) => `${slug}/${role}`;
   // Harnesses before the install step have no recordInstall, and their startRole ignores round: on those the
   // developer's test round would be a whole new developer run, so the app refuses it instead.
   // Scope documents (createRun({ scope: { name, text } })) have no function of their own to look for, so read
   // createRun's parameter list: an older one takes { story, title, crawl } and would ignore a scope.
+  // A harness that says what it can do (an exported CAPABILITIES object) is taken at its word; an older one is read
+  // from its createRun's parameter list.
+  const declared = harnessIndex.CAPABILITIES && typeof harnessIndex.CAPABILITIES === 'object' ? harnessIndex.CAPABILITIES : null;
   const features = {
     installs: typeof harness.recordInstall === 'function',
     agents: typeof harness.roleAgents === 'function',
-    scope: /\bscope\b/.test(String(harnessCreateRun).slice(0, String(harnessCreateRun).indexOf(')') + 1)),
+    scope: declared && 'scope' in declared ? Boolean(declared.scope)
+      : /\bscope\b/.test(String(harnessCreateRun).slice(0, String(harnessCreateRun).indexOf(')') + 1)),
     // The verifier (a third model checking that each passing test proves its criterion): harnesses whose roleAgents
     // lists it. An older one would refuse it as an unknown role.
     verifier: false,

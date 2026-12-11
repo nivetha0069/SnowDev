@@ -18,6 +18,7 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { flipFuses, FuseV1Options, FuseVersion } from '@electron/fuses';
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ROOT = join(APP, '..');
@@ -44,6 +45,17 @@ const OUT = join(DIST, 'Stott');
 step('copying the Electron runtime');
 cpSync(electronDist, OUT, { recursive: true });
 renameSync(join(OUT, 'electron.exe'), join(OUT, 'Stott.exe'));
+// Electron's fuses, flipped in Stott.exe itself: it can't be used as a plain Node.js (ELECTRON_RUN_AS_NODE=1 runs any
+// script under Stott's name), takes no NODE_OPTIONS, and opens no debugger from --inspect. Nothing in Stott needs
+// those: the harness's node commands (npm, now-sdk build) run on the computer's own node (app/src/host-exec.mjs).
+// GrantFileProtocolExtraPrivileges stays on, because the screens load from file://.
+step('switching off run-as-node, NODE_OPTIONS and --inspect in Stott.exe');
+await flipFuses(join(OUT, 'Stott.exe'), {
+  version: FuseVersion.V1,
+  [FuseV1Options.RunAsNode]: false,
+  [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
+  [FuseV1Options.EnableNodeCliInspectArguments]: false,
+});
 rmSync(join(OUT, 'resources', 'default_app.asar'), { force: true });
 
 step('copying the app and the harness');
