@@ -9,7 +9,7 @@ import { AGENT_SPECS, agentCommand, modelRequested, prepareAgent, readUsageLine,
 import { registerServer } from './checks.mjs';
 import { collectInstanceFacts, chosenProducts, factsJson, fillBrief, releaseLine } from './instance.mjs';
 import { redact } from './runs.mjs';
-import { briefChecked, changedFiles, commitRunFolder, devCommit, fixRoundLimit, lastInstall, readAcceptance, readRun, runPaths, treeCommit, updateMeta } from './runs.mjs';
+import { briefChecked, changedFiles, commitRunFolder, devCommit, fixRoundLimit, lastInstall, readAcceptance, readRun, runPaths, sameAppAs, treeCommit, updateMeta } from './runs.mjs';
 
 export const ROLES = {
   // The instance check runs first. The harness reads the instance's release and installed ServiceNow products (reads
@@ -338,21 +338,21 @@ export async function startRole(ctx, slug, role, { onLog = () => {}, round = nul
   if (round === 'test') {
     const head = await devCommit(ctx, slug);
     const last = lastInstall(run.installs, 'dev');
-    if (!last || last.commit !== head) {
+    if (!last || !(await sameAppAs(ctx, runPaths(ctx, slug).tree('dev'), last.commit, head))) {
       throw new HarnessError('NOT_INSTALLED', `Install the developer's commit ${head.slice(0, 8)} and record it first${last ? ` (the last recorded install was ${last.commit.slice(0, 8)})` : ''}.`);
     }
-    testRound = head;
+    testRound = last.commit;
   }
   // tester-2 proves what is on the instance, so the installed commit must be the pr worktree's current one.
   let merged = null;
   if (ROLES[role].afterMerge) {
     const head = await treeCommit(ctx, slug, 'pr');
     const last = lastInstall(run.installs, 'pr');
-    if (!last || last.commit !== head) {
+    if (!last || !(await sameAppAs(ctx, runPaths(ctx, slug).tree('pr'), last.commit, head))) {
       throw new HarnessError('NOT_INSTALLED', `Install the merged commit ${head.slice(0, 8)} from the pr worktree and record it first ` +
         `(record-install ${slug} --tree pr)${last ? `; the last recorded pr install was ${last.commit.slice(0, 8)}` : ''}.`);
     }
-    merged = head;
+    merged = last.commit;
   }
   // A fix round gets tester-2's qa.md (and, for tester-1, the decisions taken since sign-off, which live on the dev
   // branch), committed on the role's branch before it starts, so its own changes stay within its paths.

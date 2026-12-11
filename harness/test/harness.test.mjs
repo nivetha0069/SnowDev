@@ -635,6 +635,19 @@ test('tester-2 proves only the installed merge, and the fix rounds hand its qa.m
   assert.match((await realExec('git', ['-C', trees.pr, 'show', '--stat', '--format=', 'HEAD'])).stdout, /qa\.md/);
   assert.equal((await h.readRun(slug)).stage, 'testing');
 
+  // tester-2 committed its qa.md, so the pr worktree moved on, but the app on the instance didn't: it can start again
+  // (say after running out of tokens) without the same build installed again, and still proves the installed commit.
+  calls.length = 0;
+  const again = await start('tester-2');
+  assert.deepEqual(again.problems, []);
+  const againCall = calls.find((c) => c.args[0] === 'exec' && c.args.includes('codex') && c.args.includes('--json'));
+  assert.match(againCall.args.at(-1), new RegExp(`phase 2: .*commit ${merged.commit.slice(0, 8)}`));
+  // A change to the app itself does need the new build installed.
+  put(trees.pr, 'src/fluent/changed.now.ts', '// changed after the install');
+  await commitAll(trees.pr, 'an app change');
+  await assert.rejects(h.startRole(slug, 'tester-2'), { code: 'NOT_INSTALLED' });
+  await realExec('git', ['-C', trees.pr, 'reset', '-q', '--hard', 'HEAD~1']);
+
   // The dev test round still wants a dev install of dev's current commit; the pr install doesn't count.
   put(trees.dev, 'src/fluent/other.now.ts', '// later');
   await commitAll(trees.dev, 'later');

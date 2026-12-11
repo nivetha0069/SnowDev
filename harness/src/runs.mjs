@@ -232,6 +232,19 @@ export async function treeCommit(ctx, slug, tree) {
   return (await gitOrThrow(ctx, wt, ['rev-parse', 'HEAD'], `Reading the ${tree} commit`)).trim();
 }
 
+/**
+ * Whether the app at a worktree's commit `head` is what installing `installed` put on the instance: the same commit,
+ * or later commits that change only the run folder (.kiwi/), which isn't part of the app. A role's own notes, such as
+ * a tester-2 that ran out of tokens after committing a partial qa.md, then don't ask for the same build again.
+ */
+export async function sameAppAs(ctx, wt, installed, head) {
+  if (installed === head) return true;
+  const r = await git(ctx, wt, ['diff', '--name-only', installed, head]);
+  if (r.code !== 0) return false;
+  const files = r.stdout.split(/\r?\n/).filter(Boolean);
+  return files.every((f) => f.startsWith('.kiwi/'));
+}
+
 /** The last recorded install of one worktree. Installs recorded before worktrees were named are dev installs. */
 export function lastInstall(installs, tree) {
   return (installs || []).filter((i) => (i.tree || 'dev') === tree).at(-1) || null;
