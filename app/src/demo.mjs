@@ -29,6 +29,7 @@ Signed off:
 - Definition: "open" means any state before Closed or Cancelled
 - Fact: x_demo_request has opened_by and state
 - Requirement: story
+- Reach: n/a
 
 ### AC2 A request over the spending limit goes to a second approver
 - Given: a request with a total cost of 2,500
@@ -37,6 +38,7 @@ Signed off:
 - Definition: the spending limit is 2,000 in the requester's currency
 - Fact: approvals are sysapproval_approver records
 - Requirement: R2
+- Reach: app-only, the second approval applies to this app's requests, not every approval on the instance
 
 ### AC3 A cost centre is required to submit
 - Given: the request form
@@ -45,6 +47,7 @@ Signed off:
 - Definition: none
 - Fact: none
 - Requirement: R1
+- Reach: app-only, the mandatory cost centre is on this app's form, not the platform's other forms
 
 ## Not in this story
 - Reporting on request volumes.

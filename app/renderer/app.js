@@ -475,7 +475,7 @@ async function viewNew(page) {
 const SCOPE_FILE = /\.(md|markdown|txt)$/i;
 
 async function viewScope(page, route) {
-  page.append(title('Step one', 'New', 'scope'), h('p.lead', 'Give Stott a scope document (a BRD, runbook or statement of work) as scope.md. The requirements role splits it into stories, lists what it can\'t build, and you sign each part off as usual. Web research stays off, since a scope document names the client.'));
+  page.append(title('Step one', 'New', 'scope'), h('p.lead', 'Give Stott a scope document (a BRD, runbook or statement of work) as scope.md, or a file of user stories ("## S1 …" headings, each "As a …, I want …, so that …"). The requirements role splits a document into stories, or keeps the stories as they are, lists what it can\'t build, and you sign each part off as usual.'));
   if (!state.info?.features?.scope) {
     page.append(msg('note', 'This copy of the SnowDev engine can\'t take a scope document yet',
       'Its harness starts runs from one story only. Update the engine folder (Settings) to a version that takes scope documents, then come back here.',
@@ -484,7 +484,9 @@ async function viewScope(page, route) {
   }
   let fileName = route.file?.name || null;
   const titleInput = h('input', { type: 'text', id: 'scope-title', placeholder: 'Taken from the document\'s first heading or file name if you leave it empty' });
-  const text = h('textarea', { id: 'scope-text', rows: 12, placeholder: '# Contract management\n\nPaste the BRD, runbook or statement of work…' });
+  const text = h('textarea', { id: 'scope-text', rows: 12, placeholder: '# Contract management\n\nPaste the BRD, runbook or statement of work, or the user stories:\n\n## S1 Request a contract review\nAs a …, I want …, so that …' });
+  // Web research is off by default: a scope document usually names the client, so its brief needs a careful check.
+  const crawl = h('input', { type: 'checkbox', checked: false, id: 'scope-crawl' });
   const status = h('div');
   const loaded = h('span.drop-file');
   const load = (f) => {
@@ -499,8 +501,8 @@ async function viewScope(page, route) {
       if (f) load(f);
     } catch (e) { status.replaceChildren(msg('bad', 'The file could not be opened', e.message)); }
   } },
-  h('span.drop-big', 'Drop scope.md here'),
-  h('span.drop-small', 'or click to open a .md or .txt file. You can drop it anywhere in Stott, from any screen.'),
+  h('span.drop-big', 'Drop scope.md or stories.md here'),
+  h('span.drop-small', 'or click to open a .md or .txt file: a scope document or a file of user stories. You can drop it anywhere in Stott, from any screen.'),
   loaded);
   if (route.file) load(route.file);
   text.addEventListener('input', () => { if (!text.value.trim()) { fileName = null; loaded.textContent = ''; drop.classList.remove('has-file'); } });
@@ -511,10 +513,12 @@ async function viewScope(page, route) {
     try {
       const heading = /^#[ \t]+(.+)$/m.exec(text.value)?.[1]?.trim();
       const fromFile = fileName ? fileName.replace(/\.[^.]+$/, '') : null;
-      const run = await api.createRun({ story: '', crawl: false, title: titleInput.value.trim() || heading || fromFile || undefined, scope: { name: fileName || 'scope.md', text: text.value } });
+      const run = await api.createRun({ story: '', crawl: crawl.checked, title: titleInput.value.trim() || heading || fromFile || undefined, scope: { name: fileName || 'scope.md', text: text.value } });
       await refreshRunCount();
-      toast(`"${run.title}" is under way.`);
-      await go({ name: 'run', slug: run.slug, tab: 'overview', fresh: true });
+      // An older engine always keeps a scope run's web research off, whatever it is asked.
+      if (crawl.checked && !run.crawl) toast(`"${run.title}" is under way, without web research: this copy of the SnowDev engine can't search the web for a scope run.`, 'warn');
+      else toast(`"${run.title}" is under way.`);
+      await go({ name: 'run', slug: run.slug, tab: run.crawl ? 'brief' : 'overview', fresh: true });
     } catch (e) {
       const toSettings = e.code === 'NO_APP_REPO' ? h('button.btn', { type: 'button', onclick: () => go({ name: 'settings' }) }, 'Open Settings') : null;
       status.replaceChildren(msg('bad', 'The run could not start', e.message, toSettings));
@@ -524,7 +528,10 @@ async function viewScope(page, route) {
   page.append(h('div.card',
     drop,
     h('label.field', { for: 'scope-title' }, h('span.field-label', 'Short title'), h('span.field-help', 'Optional. It names the run\'s branch and folder.'), titleInput),
-    h('label.field', { for: 'scope-text' }, h('span.field-label', 'The scope document'), h('span.field-help', 'Or paste it here. It is saved word for word as scope.md in the run.'), text),
+    h('label.field', { for: 'scope-text' }, h('span.field-label', 'The scope document or user stories'), h('span.field-help', 'Or paste it here. It is saved word for word as scope.md in the run.'), text),
+    h('label.toggle', { for: 'scope-crawl' }, crawl, h('span',
+      h('strong', 'Search the web first'),
+      h('span.field-help', 'Off unless you tick it. A crawler searches for ServiceNow documentation that fits these stories and lists requirements with their sources. Its brief is written from your document, so you take out names, client details and record values before the crawler starts.'))),
     h('div', h('br')),
     h('div.btn-row', start),
     status,
@@ -805,6 +812,8 @@ async function tabBrief(body, ctx) {
     ? msg('good', `Checked by ${checked[1]} on ${checked[2]}`, 'The crawler can start. If you change the brief, check it again.')
     : msg('note', 'Not checked yet', 'The crawler won\'t start until a person has read this brief and confirmed there is nothing private in it.'));
   if (state.briefMessage?.slug === run.slug) { status.append(state.briefMessage.el); state.briefMessage = null; }
+  const fromScope = run.scope && !checked ? msg('note', 'This brief comes from your uploaded document',
+    `It was written from ${run.scope.name || 'scope.md'}, so it may still name the client, people, places or record values. Take every name, client detail and record value out before you confirm.`) : null;
 
   const editor = h('textarea.code', { id: 'brief-text', rows: 24, spellcheck: 'false', value: ctx.brief });
   const dirty = h('span.muted.small');
@@ -832,7 +841,7 @@ async function tabBrief(body, ctx) {
     }
   }, { id: 'brief-confirm' });
 
-  body.append(status, h('div.grid-2',
+  body.append(status, fromScope, h('div.grid-2',
     h('div.card',
       h('h2', 'The brief'),
       h('p.muted.small', 'This file is all the crawler sees. Stott has already taken out the instance address, the app scope, email addresses and record IDs it could recognise.'),
@@ -891,7 +900,7 @@ async function tabCriteria(body, ctx) {
   }
   const show = (v) => v && !/^(none|n\/a|-)$/i.test(v.trim());
   for (const [i, c] of acc.criteria.entries()) {
-    const extra = [['Definition', c.definition], ['Fact', c.fact], ['Requirement', c.requirement]].filter(([, v]) => show(v));
+    const extra = [['Definition', c.definition], ['Fact', c.fact], ['Requirement', c.requirement], ['Reach', c.reach]].filter(([, v]) => show(v));
     body.append(h(`div.criterion.c${(i % 3) + 1}`, { 'data-ac': c.id },
       h('div.criterion-head', h('span.ac-id', c.id), h('span.criterion-title', c.title)),
       h('dl.gwt', h('dt.given', 'Given'), h('dd', c.given || '—'), h('dt.when', 'When'), h('dd', c.when || '—'), h('dt.then', 'Then'), h('dd', c.then || '—')),

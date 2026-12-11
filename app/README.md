@@ -52,11 +52,11 @@ The setup file isn't signed, so Windows SmartScreen may warn the first time; cho
 | Setup check | See what this computer is missing, with a button for each one the harness can fix itself. |
 | Settings | Choose the folders and your name, pick light, dark or the same as Windows, and turn demo mode on or off. |
 | New story | Paste a story or open a TASK.md, give it a title, and choose whether to search the web first. |
-| New scope | Give Stott a whole scope document (a BRD, runbook or statement of work) instead of one story: drop or open a .md or .txt file, or paste it. It is saved as scope.md and the crawl stays off. You can also drop the file anywhere on the window, from any screen, or use "Start from a scope" on Stories. It needs an engine (harness) whose createRun takes a scope; an older one says so. |
+| New scope | Give Stott a whole scope document (a BRD, runbook or statement of work), or a file of user stories (`## S1 …` headings, each "As a …, I want …, so that …"), instead of one story: drop or open a .md or .txt file, or paste it. It is saved as scope.md. Web research is off unless you tick "Search the web first"; then the run opens on its Crawl brief, written from your document. You can also drop the file anywhere on the window, from any screen, or use "Start from a scope" on Stories. It needs an engine (harness) whose createRun takes a scope; an older one says so. |
 | Stories | Every story, with its step (1 to 8) and the ones waiting for you. |
 | Story: Overview | What comes next, the run's files with a viewer, its branches, and the roles that have run. |
 | Story: Crawl brief | Read and edit the brief, then confirm "Checked, nothing private". If a private detail is left in it, the harness refuses and says which. |
-| Story: Criteria and sign-off | Read each criterion as Given / When / Then, answer the open questions, edit acceptance.md, and sign off. |
+| Story: Criteria and sign-off | Read each criterion as Given / When / Then, with its Definition, Fact, Requirement and Reach (whether a rule applies platform-wide or to the app only), answer the open questions, edit acceptance.md, and sign off. |
 | Story: Roles | The roles (web research, requirements, developer, the developer's test round, two testers, reviewer, verifier). Start and stop each one, follow its output as a readable feed or in full, and see why a role can't start yet. A role that finished but whose changes weren't saved says why. |
 
 ### Runs from a scope document
@@ -66,6 +66,13 @@ role split it into (`stories.md`, its `## S1 …` headings), with buttons to rea
 viewer opens on the stories. On Criteria and sign-off, the `## Not in this story` list from `acceptance.md` comes
 before the criteria, in red, and the sign-off bar counts it: signing off agrees those things are left out. Scope
 documents need a harness whose `createRun` takes `scope`; with an older one New story shows only the story form.
+
+A file of user stories works the same way: the requirements role keeps `## S<n>` stories as they are instead of
+splitting them again. With "Search the web first" ticked, the crawl brief is written from the document's text, with
+the instance address, app scope, email addresses and record IDs taken out, and the Crawl brief tab says the rest is
+up to you: a scope document usually names the client, people and record values, and the crawler won't start until a
+person has checked the brief. An older harness keeps a scope run's crawl off whatever it is asked; Stott then says
+the run started without web research.
 
 ### Which agent runs each role
 
