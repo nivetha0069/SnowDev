@@ -23,10 +23,12 @@ export const ROLE_INFO = {
   crawler: { name: 'Web research', mark: 'WR', agent: 'Claude Code', purpose: 'Reads the pages in the crawl brief and related rules, and writes requirements with their sources.' },
   requirements: { name: 'Requirements', mark: 'RQ', agent: 'Claude Code', purpose: 'Reads the instance, settles each requirement, and writes the acceptance criteria.' },
   developer: { name: 'Developer', mark: 'DV', agent: 'Claude Code', purpose: 'Builds the story on its own branch, to the signed-off criteria.' },
+  install: { name: 'Install on the instance', mark: 'IN', host: true, purpose: 'On this computer: installs the developer\'s build before its test round, and the merged build before tester 2, with now-sdk install and your alias, then records the install as yours.' },
   'developer:test': { name: 'Developer: test round', mark: 'DT', agent: 'Claude Code', purpose: 'After you install the build, runs its ATF tests on the instance, fixes what fails and rebuilds. It can\'t install.' },
   'tester-1': { name: 'Tester: write tests', mark: 'T1', agent: 'Codex', purpose: 'Writes one acceptance test per criterion, without seeing the build.' },
   merge: { name: 'Merge and build', mark: 'MB', host: true, purpose: 'On this computer: merges the developer\'s branch and the tester\'s branch into the pull request branch, then runs now-sdk build.' },
   'tester-2': { name: 'Tester: prove the build', mark: 'T2', agent: 'Codex', purpose: 'Runs the tests against the merged build and writes qa.md.' },
+  'pull-request': { name: 'Pull request', mark: 'PR', host: true, purpose: 'On this computer: pushes the pull request branch to the app repository\'s origin and opens its pull request with gh (or reuses the open one), then records it for the reviewer.' },
   'developer:fix': { name: 'Developer: fix round', mark: 'DF', agent: 'Claude Code', fix: true, purpose: 'Fixes the build from what tester 2 found in qa.md. Merge again after it.' },
   'tester-1:fix': { name: 'Tester: fix round', mark: 'TF', agent: 'Codex', fix: true, purpose: 'Fixes the acceptance tests from what tester 2 found in qa.md, without seeing the build. Merge again after it.' },
   reviewer: { name: 'Reviewer', mark: 'RV', agent: 'Codex', purpose: 'Checks security and quality, and gives a verdict.' },
@@ -67,6 +69,8 @@ export const SETUP_PROBLEMS = {
   NOT_SIGNED_IN: { title: (a) => `${agentName(a)} isn't signed in in this sandbox`, chip: 'Needs sign-in' },
   NOT_SET_UP: { title: (a) => `${agentName(a)} isn't installed in this sandbox`, chip: 'Not set up' },
   SETUP_FAILED: { title: (a) => `Setting up ${agentName(a)} in the sandbox failed`, chip: 'Setup failed' },
+  // The install lane: the worktree has no now-sdk of its own yet (the developer's build, or npm ci in the pr worktree, installs it).
+  NO_SDK: { title: () => 'now-sdk isn\'t in this worktree yet', chip: 'No now-sdk yet' },
   // A sandbox with this role's name already has another story's folders attached (two stories whose names start the
   // same, on an older harness's naming). Removing it lets the role make a fresh one.
   SANDBOX_OF_OTHER_RUN: { title: () => 'A sandbox from another story has this name', chip: 'Sandbox in the way' },
@@ -91,6 +95,16 @@ export const STATUS = {
 /** What a refusal means and where to go about it. */
 export const REFUSALS = {
   MODEL_NOT_FOR_AGENT: { title: 'The chosen model doesn\'t suit this agent' },
+  NO_SIGNER: { title: 'Set your name in Settings first' },
+  NO_SDK_ALIAS: { title: 'No now-sdk alias to install with' },
+  SDK_AUTH_UNREADABLE: { title: 'now-sdk couldn\'t list its credentials' },
+  ALIAS_MISMATCH: { title: 'The alias and the checked instance differ' },
+  INSTALL_FAILED: { title: 'The install failed' },
+  TARGET_CHANGED: { title: 'Not what was confirmed' },
+  NO_REMOTE: { title: 'No origin to push to' },
+  NO_BASE: { title: 'The remote\'s default branch is unknown' },
+  PUSH_FAILED: { title: 'The push failed' },
+  GH_FAILED: { title: 'gh couldn\'t open the pull request' },
   NO_INSTANCE_CHECK: { title: 'Run the instance check first', text: 'The crawler waits for the instance check: it puts the instance\'s release and installed products in the crawl brief, so the crawler reads the docs for the right release.' },
   PRODUCTION: { title: 'This is a production instance', text: 'The instance says glide.installation.production=true, so the instance check reads nothing from it. Stott only works against a development instance: point the settings at one, or set the property to false on a development instance, then start the instance check again.' },
   INSTANCE_UNREACHABLE: { title: 'The instance could not be reached' },

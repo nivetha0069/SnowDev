@@ -8,10 +8,11 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Noti
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createBackend } from './src/backend.mjs';
-import { roleNotice } from './src/notices.mjs';
+import { autoNotice, roleNotice } from './src/notices.mjs';
 import { SCREENSHOT_STEPS } from './src/screenshot-steps.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -58,6 +59,7 @@ let backend = null;
 let ready = null;
 const send = (event, payload) => {
   if (event === 'role') watchRole(payload);
+  if (event === 'auto') notify(autoNotice(payload), payload.slug);
   if (win && !win.isDestroyed()) win.webContents.send(event, payload);
 };
 
@@ -100,8 +102,13 @@ function watchRole(p) {
   const live = ['starting', 'running', 'stopping'].includes(p.session.status);
   const wasLive = liveLanes.has(k);
   if (live) liveLanes.add(k); else liveLanes.delete(k);
-  const away = Boolean(win && !win.isDestroyed() && !win.isFocused());
   const notice = !live && wasLive ? roleNotice(p.slug, p.role, p.session) : null;
+  notify(notice, p.slug);
+}
+
+/** A Windows notification for a story, when Stott's window isn't in front; clicking it opens the story's Roles tab. */
+function notify(notice, slug) {
+  const away = Boolean(win && !win.isDestroyed() && !win.isFocused());
   if (notice?.bad && away) needsLook = true;
   showProgress();
   if (!notice || !away || args.screenshot || readPrefs().notifications === false || !Notification.isSupported()) return;
@@ -111,7 +118,7 @@ function watchRole(p) {
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
-    win.webContents.send('open-run', { slug: p.slug, tab: 'board' });
+    win.webContents.send('open-run', { slug, tab: 'board' });
   });
   n.on('failed', (_e, error) => {
     console.error(`notification failed: ${error}`);
@@ -168,7 +175,13 @@ ipcMain.handle('info', wrap(async (b) => ok({
   home: b.demo ? b.demoBase : app.getPath('home'),
 })));
 ipcMain.handle('harness', wrap((b, name, callArgs) => b.call(String(name), Array.isArray(callArgs) ? callArgs : [])));
-ipcMain.handle('start-role', wrap((b, slug, role, opts) => b.startRole(String(slug), String(role), { agent: typeof opts?.agent === 'string' ? opts.agent : null })));
+ipcMain.handle('start-role', wrap((b, slug, role, opts) => b.startRole(String(slug), String(role), { agent: typeof opts?.agent === 'string' ? opts.agent : null, tree: opts?.tree === 'pr' ? 'pr' : opts?.tree === 'dev' ? 'dev' : null })));
+// Auto-advance: what it would act on, turning it on (with what the person confirmed) or off, and its last status.
+ipcMain.handle('auto-targets', wrap((b, slug) => b.autoTargets(String(slug))));
+ipcMain.handle('set-auto-advance', wrap((b, slug, opts) => b.setAutoAdvance(String(slug), {
+  on: Boolean(opts?.on), verifier: Boolean(opts?.verifier), alias: opts?.alias, host: opts?.host, remote: opts?.remote,
+})));
+ipcMain.handle('auto-status', wrap(async (b, slug) => b.autoStatus(String(slug))));
 ipcMain.handle('stop-role', wrap((b, slug, role) => b.stopRole(String(slug), String(role))));
 ipcMain.handle('role-sessions', wrap(async (b, slug) => ok(b.roleSessions(String(slug)))));
 ipcMain.handle('set-demo', wrap(async (b, on) => {
@@ -405,6 +418,10 @@ async function runScreenshots(dir) {
       throw e;
     }
     await new Promise((r) => setTimeout(r, 400));
+    // The screenshots are published with the app: the home folder (and so the account name) in a demo path becomes
+    // C:\Users\you on the page, and a screen that still shows it fails rather than be saved.
+    const left = await win.webContents.executeJavaScript(`(${hideHome})(${JSON.stringify(homedir())})`);
+    if (left) throw new Error(`${step.name}: the screen still shows the home folder (${left})`);
     win.webContents.invalidate();
     await new Promise((r) => setTimeout(r, 120));
     const img = await win.webContents.capturePage();
@@ -423,6 +440,24 @@ async function runScreenshots(dir) {
     }
   }
   if (errors.length) throw new Error(`console errors:\n${errors.join('\n')}`);
+}
+
+/**
+ * Runs in the page (as source text, in screenshot mode): replaces the home folder in every text node, input and text
+ * area with C:\Users\you, then returns what still names it (an empty string when nothing does).
+ */
+function hideHome(home) {
+  const parts = home.split(/[\\/]/).filter(Boolean).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const re = new RegExp(parts.join('[\\\\/]'), 'gi');
+  const user = home.split(/[\\/]/).filter(Boolean).at(-1);
+  const swap = (t) => t.replace(re, (m) => (m.includes('/') ? 'C:/Users/you' : 'C:\\Users\\you'));
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (re.test(n.nodeValue)) { re.lastIndex = 0; n.nodeValue = swap(n.nodeValue); }
+  for (const el of document.querySelectorAll('input, textarea')) if (re.test(el.value)) { re.lastIndex = 0; el.value = swap(el.value); }
+  re.lastIndex = 0;
+  const all = document.body.innerText + [...document.querySelectorAll('input, textarea')].map((el) => el.value).join(' ');
+  const i = user ? all.toLowerCase().indexOf(user.toLowerCase()) : -1;
+  return i < 0 ? '' : all.slice(Math.max(0, i - 30), i + user.length + 10);
 }
 
 // ---- lifecycle ---------------------------------------------------------------------------------------------------

@@ -9,6 +9,7 @@ import { createDemo } from './demo.mjs';
 import { createHostExec } from './host-exec.mjs';
 import { LANE_NAMES } from './notices.mjs';
 import { createRoleLogs } from './role-logs.mjs';
+import { createAutoAdvance } from './auto.mjs';
 
 const { createHarness } = harnessIndex;
 
@@ -17,7 +18,7 @@ const { createHarness } = harnessIndex;
  * The fix rounds are startRole(slug, 'developer' | 'tester-1', { round: 'fix' }). 'merge' isn't a role: it is the
  * harness's mergeRun on this computer, run as a lane so its log streams like a role's.
  */
-export const ROLES = ['instance-check', 'crawler', 'requirements', 'developer', 'developer:test', 'tester-1', 'merge', 'tester-2', 'developer:fix', 'tester-1:fix', 'reviewer', 'verifier'];
+export const ROLES = ['instance-check', 'crawler', 'requirements', 'developer', 'install', 'developer:test', 'tester-1', 'merge', 'tester-2', 'pull-request', 'developer:fix', 'tester-1:fix', 'reviewer', 'verifier'];
 const LANES = {
   'developer:test': { role: 'developer', round: 'test' },
   'developer:fix': { role: 'developer', round: 'fix' },
@@ -34,6 +35,8 @@ const USES = {
   developer: ['dev'], 'developer:test': ['dev'], 'developer:fix': ['dev'],
   'tester-1': ['acceptance', 'tester'], 'tester-1:fix': ['acceptance', 'tester'],
   merge: ['dev', 'acceptance', 'pr'],
+  // On this computer: now-sdk install of the dev or pr worktree, and pushing the pr branch for its pull request.
+  install: ['dev', 'pr'], 'pull-request': ['pr'],
   'tester-2': ['pr', 'tester'], reviewer: ['pr'], verifier: ['pr'],
 };
 
@@ -41,7 +44,7 @@ const USES = {
 const CALLS = [
   'loadSettings', 'saveSettings', 'checkSetup', 'applyFix', 'createRun', 'listRuns', 'readRun', 'readRunFile',
   'checkCrawlBrief', 'readAcceptance', 'saveAcceptance', 'signOff', 'recordInstall', 'roleAgents', 'setRoleAgent',
-  'sandboxesOf', 'recordPr', 'runGate', 'allowRound', 'setRunModel',
+  'sandboxesOf', 'recordPr', 'runGate', 'allowRound', 'setRunModel', 'installTarget', 'prTargetOf',
 ];
 // postReview isn't here: it posts a public comment, so it has its own entry (postReview below), which checks that the
 // pull request the person confirmed is the one the run has.
@@ -116,6 +119,9 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
     instanceCheck: false,
     // A model chosen per run for each role (setRunModel), from the models the harness offers per agent.
     models: typeof harness.setRunModel === 'function',
+    // Installing from this computer, opening the pull request with gh, and auto-advance, which takes those steps and
+    // the others after the build by itself.
+    autoAdvance: ['installTree', 'openPr', 'setAutoAdvance', 'noteAutoStep', 'mergeRun', 'runGate'].every((f) => typeof harness[f] === 'function'),
   };
   if (features.agents) {
     try {
@@ -125,7 +131,7 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
     } catch { /* no settings yet: leave them off */ }
   }
 
-  const snapshot = (s) => ({ slug: s.slug, role: s.role, agent: s.agent, status: s.status, started: s.started, ended: s.ended, result: s.result, error: s.error, authError: s.authError, lines: s.lines });
+  const snapshot = (s) => ({ slug: s.slug, role: s.role, agent: s.agent, status: s.status, started: s.started, ended: s.ended, result: s.result, error: s.error, authError: s.authError, automatic: s.automatic, autoOn: s.autoOn, tree: s.tree, lines: s.lines });
   const publish = (s) => send('role', { slug: s.slug, role: s.role, type: 'state', session: { ...snapshot(s), lines: undefined } });
 
   function call(name, args = []) {
@@ -134,7 +140,10 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
     return asResult(() => harness[name](...args));
   }
 
-  /** opts.agent runs the role on another agent this time only (harnesses with roleAgents). */
+  /**
+   * opts.agent runs the role on another agent this time only (harnesses with roleAgents). opts.tree: which worktree
+   * the install lane installs ('dev' or 'pr'). opts.automatic, opts.name, opts.expect: from auto-advance only.
+   */
   async function startRole(slug, role, opts = {}) {
     if (!ROLES.includes(role)) return { ok: false, code: 'BAD_ROLE', message: `There is no role called ${role}.` };
     const lane = LANES[role] || { role, round: null };
@@ -143,6 +152,15 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
     if (role === 'merge' && !features.steps) return notInHarness('merge step');
     if (role === 'verifier' && !features.verifier) return notInHarness('verifier');
     if (role === 'instance-check' && !features.instanceCheck) return notInHarness('instance check');
+    if ((role === 'install' || role === 'pull-request') && !features.autoAdvance) return notInHarness(role === 'install' ? 'install from this computer' : 'pull request step');
+    const tree = role === 'install' ? (opts?.tree === 'pr' ? 'pr' : 'dev') : null;
+    const automatic = opts?.automatic ? String(opts.automatic) : null;
+    // An install is recorded as the signer's (Settings), or as whoever turned auto-advance on.
+    let name = opts?.name ? String(opts.name) : null;
+    if (role === 'install' && !name) {
+      try { name = (await harness.loadSettings()).signer || null; } catch { name = null; }
+      if (!name) return { ok: false, code: 'NO_SIGNER', message: 'Set your name in Settings first: the install is recorded as yours.' };
+    }
     const agent = opts?.agent ? String(opts.agent) : null;
     // An older startRole ignores { agent } and would quietly run the default instead.
     if (agent && !features.agents) return notInHarness('agent switch');
@@ -151,7 +169,7 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
     const busy = ROLES.find((other) => other !== role && busyNow(slug, other) && USES[other].some((u) => USES[role].includes(u)));
     const named = (r) => LANE_NAMES[r] || r;
     if (busy) return { ok: false, code: 'BUSY', message: `${named(busy)} is running in the same worktree for this story. Wait for it to finish, then start ${named(role).replace(/^The /, 'the ')}.` };
-    const s = { slug, role, agent, status: 'starting', started: new Date().toISOString(), ended: null, result: null, error: null, authError: false, lines: [], handle: null };
+    const s = { slug, role, agent, status: 'starting', started: new Date().toISOString(), ended: null, result: null, error: null, authError: false, automatic, autoOn: false, tree, lines: [], handle: null };
     let saved = null;
     const onLog = (raw) => {
       const line = { raw, entries: describeLine(raw), at: Date.now() };
@@ -162,10 +180,16 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
       send('role', { slug, role, type: 'line', line });
     };
     starting.add(k);
+    const auto = automatic ? { automatic } : {};
+    // Steps on this computer can't be stopped half-way (git, npm and now-sdk are mid-write): their handle can't stop.
+    const hostStep = (fn, wrapUp) => ({ ok: true, value: { done: Promise.resolve().then(fn).then(wrapUp), stop: null } });
     const r = role === 'merge'
-      // mergeRun has no way to stop it half-way (git and npm are mid-write): its handle can't stop.
-      ? { ok: true, value: { done: Promise.resolve().then(() => harness.mergeRun(slug, { onLog })).then((merge) => ({ code: 0, problems: [], merge })), stop: null } }
-      : await asResult(() => harness.startRole(slug, lane.role, { onLog, ...(lane.round ? { round: lane.round } : {}), ...(agent ? { agent } : {}) })).finally(() => starting.delete(k));
+      ? hostStep(() => harness.mergeRun(slug, { onLog, ...auto }), (merge) => ({ code: 0, problems: [], merge }))
+      : role === 'install'
+        ? hostStep(() => harness.installTree(slug, { tree, name, onLog, ...auto, ...(opts?.expect ? { expect: opts.expect } : {}) }), (install) => ({ code: 0, problems: [], install }))
+        : role === 'pull-request'
+          ? hostStep(() => harness.openPr(slug, { onLog, ...auto, ...(opts?.expect ? { expect: opts.expect } : {}) }), (pr) => ({ code: 0, problems: [], pr }))
+          : await asResult(() => harness.startRole(slug, lane.role, { onLog, ...(lane.round ? { round: lane.round } : {}), ...(agent ? { agent } : {}), ...(features.autoAdvance ? auto : {}) })).finally(() => starting.delete(k));
     starting.delete(k);
     if (!r.ok) return r;
     sessions.set(k, s);
@@ -183,11 +207,16 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
         s.status = s.status === 'stopping' ? 'stopped' : result.limited ? 'limited' : result.code === 0 && !result.problems?.length ? 'finished' : result.code === 0 ? 'problems' : 'failed';
       },
       (e) => { s.error = { code: e?.code || 'ERROR', message: e?.message || String(e), ...(e?.command ? { command: String(e.command) } : {}) }; s.status = e?.code === 'STOPPED' || s.status === 'stopping' ? 'stopped' : 'failed'; },
-    ).finally(() => {
+    ).finally(async () => {
       s.ended = new Date().toISOString();
       s.handle = null;
       saved?.end({ ended: s.ended, status: s.status, agent: s.agent, ...(s.error ? { error: s.error } : {}) });
+      // With auto-advance on, the notice for this lane comes from auto-advance (it stops or goes on), not the lane.
+      if (features.autoAdvance) {
+        try { s.autoOn = Boolean((await harness.readRun(slug)).autoAdvance?.on); } catch { s.autoOn = false; }
+      }
       publish(s);
+      if (features.autoAdvance) autoAdvance.ended(s).catch(() => {});
     });
     return { ok: true, value: snapshot(s) };
   }
@@ -242,5 +271,51 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
     return asResult(() => harness.postReview(slug));
   }
 
-  return { demo, demoBase: d?.base || null, features, harness, call, startRole, stopRole, roleSessions, savedLogs, savedLog, runningCount, postReview, close };
+  const autoAdvance = createAutoAdvance({
+    harness, features,
+    startLane: (slug, lane, opts) => startRole(slug, lane, opts),
+    busy: (slug) => ROLES.some((r) => busyNow(slug, r)),
+    send: (payload) => send('auto', payload),
+  });
+
+  /**
+   * What turning auto-advance on would do, for the person to confirm: who it acts as (settings.signer), where installs
+   * go ({ alias, aliasHost, host } or { error }), and where the pull request goes ({ remote, base, branch } or { error }).
+   */
+  async function autoTargets(slug) {
+    if (!features.autoAdvance) return notInHarness('auto-advance');
+    const settings = await asResult(() => harness.loadSettings());
+    if (!settings.ok) return settings;
+    const tryIt = async (fn) => { const r = await asResult(fn); return r.ok ? r.value : { error: { code: r.code, message: r.message } }; };
+    const run = await asResult(() => harness.readRun(slug));
+    if (!run.ok) return run;
+    const tree = run.value.merges?.length ? 'pr' : 'dev';
+    return {
+      ok: true,
+      value: {
+        signer: settings.value.signer || '',
+        verifier: features.verifier,
+        install: await tryIt(() => harness.installTarget(slug, { tree })),
+        pr: await tryIt(() => harness.prTargetOf(slug)),
+        autoAdvance: run.value.autoAdvance,
+      },
+    };
+  }
+
+  /** Turns auto-advance on (with what the person confirmed) or off for a run, as the signer in Settings. */
+  async function setAutoAdvance(slug, opts = {}) {
+    if (!features.autoAdvance) return notInHarness('auto-advance');
+    const settings = await asResult(() => harness.loadSettings());
+    if (!settings.ok) return settings;
+    const name = settings.value.signer || null;
+    const on = Boolean(opts.on);
+    // Turning it off is never refused; turning it on records who did.
+    if (on && !name) return { ok: false, code: 'NO_SIGNER', message: 'Set your name in Settings first: auto-advance records its steps as turned on by you.' };
+    const str = (x) => (x ? String(x) : null);
+    return asResult(() => autoAdvance.set(slug, { on, name, verifier: Boolean(opts.verifier), alias: str(opts.alias), host: str(opts.host), remote: str(opts.remote) }));
+  }
+
+  const autoStatus = (slug) => ({ ok: true, value: autoAdvance.status(slug) });
+
+  return { demo, demoBase: d?.base || null, features, harness, call, startRole, stopRole, roleSessions, savedLogs, savedLog, runningCount, postReview, autoTargets, setAutoAdvance, autoStatus, close };
 }

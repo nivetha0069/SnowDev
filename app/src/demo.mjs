@@ -61,6 +61,11 @@ Signed off:
 // The run files below follow the shapes the proof check reads (plugins/kiwistack/scripts/check-run.mjs), so a demo
 // story can pass it: every requirement cites a page that was read and has a Confirm line, recon covers it and
 // decisions adopts it, and every finding has a Proof line.
+/** The now-sdk demo mode runs: no file, the demo's exec answers for it. */
+const DEMO_SDK = 'now-sdk (demo)';
+/** The demo app repository's origin: made up, and never contacted. */
+export const DEMO_ORIGIN = 'https://github.com/example/stott-demo-app.git';
+
 /** What the instance check "reads" in demo mode: no instance is touched (ctx.instanceFacts replaces the read). */
 export const DEMO_FACTS = {
   release: { tag: 'glide-australia-02-11-2026__patch5', family: 'Australia', date: '02-11-2026', patch: 5 },
@@ -479,13 +484,37 @@ export async function createDemo({ delay = 450, seed = true, base } = {}) {
   let settings = null;
   const fake = fakeSbx({ settings: () => settings, delay });
   const exec = async (cmd, args = [], opts = {}) => {
+    // Nothing reaches a remote: a push (the pull request step), fetch or pull answers here without the network.
+    if (cmd === 'git' && args.some((a) => ['push', 'fetch', 'pull', 'ls-remote'].includes(a))) {
+      if (args.includes('push')) opts.onLine?.('To https://github.com/example/stott-demo-app.git (demo: nothing is pushed)');
+      return ok('');
+    }
     if (cmd === 'git') return realExec('git', ['-c', 'user.name=Stott demo', '-c', 'user.email=demo@stott.invalid', ...args], opts);
     if (/sbx/i.test(cmd)) return fake.sbx(args, opts);
     if (/^where(\.exe)?$|^which$/.test(cmd)) return args[0] === 'claude' ? ok('C:\\Program Files\\Claude\\claude.exe (demo)') : fail('not found');
     if (/powershell/i.test(cmd)) return ok('1');
     if (cmd === 'winget') { await new Promise((r) => setTimeout(r, delay)); return ok('Successfully installed (demo)'); }
+    // now-sdk on this computer (the install lane): its credential list, and an install that touches no instance.
+    if (cmd === process.execPath && args[0] === DEMO_SDK) {
+      if (args[1] === 'auth') return ok(`[now-sdk] Listing all credentials: \n*[demo]\n      host = https://${DEMO_HOST}\n      type = oauth\n      default = Yes\n`);
+      if (args[1] === 'install') {
+        for (const line of ['[now-sdk] Installing the application (demo: no instance is touched)', '[now-sdk] Uploading the package', '[now-sdk] Installed']) {
+          await new Promise((r) => setTimeout(r, delay));
+          opts.onLine?.(line);
+        }
+        return ok('Installed (demo)');
+      }
+    }
+    // gh: no pull request is really opened.
+    if (cmd === 'gh') {
+      if (args[0] === 'pr' && args[1] === 'list') return ok(demoPr || '');
+      if (args[0] === 'pr' && args[1] === 'create') { demoPr = 'https://github.com/example/stott-demo-app/pull/1'; return ok(`${demoPr}\n`); }
+      if (args[0] === 'pr' && args[1] === 'comment') return ok('');
+      if (args[0] === 'repo') return ok('main');
+    }
     return ok();
   };
+  let demoPr = null;
   const harness = createHarness({
     home,
     env: { ...process.env, LOCALAPPDATA: join(base, 'no-local-app-data'), KIWISTACK_HOME: home },
@@ -493,14 +522,22 @@ export async function createDemo({ delay = 450, seed = true, base } = {}) {
     resolveHost: async () => {},
     // The instance check reads these instead of an instance.
     instanceFacts: async () => DEMO_FACTS,
+    // An install checks this made-up instance instead of the kiwistack guard's, and runs a now-sdk that isn't there.
+    installGuard: async () => ({ host: DEMO_HOST }),
+    sdkIn: () => DEMO_SDK,
   });
-  settings = await harness.saveSettings({ kiwiRoot: REPO_ROOT, appRepo, worktrees, signer: 'Alex Morgan' });
+  settings = await harness.saveSettings({ kiwiRoot: REPO_ROOT, appRepo, worktrees, signer: 'Alex Morgan', sdkAlias: 'demo' });
   // Keep the fake sbx's view of the settings current when the person changes them.
   const save = harness.saveSettings;
   harness.saveSettings = async (partial) => (settings = await save(partial));
 
   await realExec('git', ['init', '-b', 'main', appRepo]);
   await exec('git', ['-C', appRepo, 'commit', '--allow-empty', '-m', 'Start the app repository']);
+  // Its origin names a made-up GitHub repository that is never contacted (exec above answers pushes), with main as
+  // its default branch.
+  await realExec('git', ['-C', appRepo, 'remote', 'add', 'origin', DEMO_ORIGIN]);
+  await realExec('git', ['-C', appRepo, 'update-ref', 'refs/remotes/origin/main', 'main']);
+  await realExec('git', ['-C', appRepo, 'remote', 'set-head', 'origin', 'main']);
   fake.seedServers();
   if (seed) {
     await seedRuns(harness, base);

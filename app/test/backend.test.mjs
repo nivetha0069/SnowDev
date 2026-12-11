@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createBackend } from '../src/backend.mjs';
-import { DEMO_HOST, DEMO_SCOPE } from '../src/demo.mjs';
+import { DEMO_HOST, DEMO_ORIGIN, DEMO_SCOPE } from '../src/demo.mjs';
 import { describeLine, toolWords } from '../src/feed.mjs';
 
 const until = (fn, ms = 20_000) => new Promise((resolve, reject) => {
@@ -123,4 +123,54 @@ test('the feed keeps progress lines and collapses agent JSON into plain words', 
   assert.deepEqual(describeLine('{not json'), [{ kind: 'text', text: '{not json' }]);
   assert.equal(toolWords('Read', { file_path: 'C:\\a b\\TASK.md' }), 'Reads TASK.md');
   assert.equal(toolWords('mcp__firecrawl__firecrawl_search', { query: 'leave rules' }), 'Searches the web: leave rules');
+});
+
+test('auto-advance in demo mode: installs, test round, merge, tester 2, pull request, reviewer and gate, then stops for a person', async (t) => {
+  const events = [];
+  const b = await createBackend({ demo: true, send: (e, p) => events.push({ e, ...p }), demoOptions: { delay: 5, seed: false } });
+  t.after(() => b.close());
+  assert.equal(b.features.autoAdvance, true);
+  const run = (await b.call('createRun', [{ story: 'As a requester I want to see my own equipment requests only.', crawl: false }])).value;
+  const done = async (role, opts) => {
+    const started = await b.startRole(run.slug, role, opts);
+    assert.equal(started.ok, true, started.message);
+    return until(() => ['finished', 'problems', 'failed', 'stopped'].includes(b.roleSessions(run.slug)[role]?.status) && b.roleSessions(run.slug)[role]);
+  };
+  assert.equal((await done('requirements')).status, 'finished');
+  await b.call('signOff', [run.slug, { name: 'Sam' }]);
+
+  // What turning it on would act on, before it is on.
+  const targets = (await b.autoTargets(run.slug)).value;
+  assert.equal(targets.signer, 'Alex Morgan');
+  assert.equal(targets.pr.branch, `story/${run.slug}-pr`);
+  assert.equal(targets.pr.remote, DEMO_ORIGIN);
+  assert.equal(targets.pr.repo, 'example/stott-demo-app');
+
+  // Turned on before the build: nothing to do until the developer and tester 1 have run.
+  const on = await b.setAutoAdvance(run.slug, { on: true, alias: 'demo', host: DEMO_HOST, remote: targets.pr.remote });
+  assert.equal(on.ok, true, on.message);
+  await until(() => events.some((x) => x.e === 'auto' && x.kind === 'waiting'));
+  for (const role of ['developer', 'tester-1']) assert.equal((await done(role)).status, 'finished');
+
+  // From here it goes on by itself, and stops at the first thing a person decides: the proof check or posting.
+  const end = await until(() => events.find((x) => x.e === 'auto' && ['stopped', 'done'].includes(x.kind)), 60_000);
+  const r = (await b.call('readRun', [run.slug])).value;
+  const steps = r.autoLog.map((x) => x.step);
+  assert.deepEqual(steps.slice(0, 2), ['turned on', 'install the developer\'s build'], steps.join(' | '));
+  for (const s of ['start the developer\'s test round', 'merge and build', 'install the merged build', 'start tester 2',
+    'push the branch and open the pull request', 'start the reviewer', 'run the proof check']) assert.ok(steps.includes(s), `${s}: ${steps.join(' | ')}`);
+  assert.ok(['gate', 'post-review'].includes(end.code), JSON.stringify(end));
+  assert.ok(r.autoLog.every((x) => x.by === 'Alex Morgan'));
+  assert.equal(r.installs.length, 2);
+  assert.ok(r.installs.every((i) => i.automatic === 'Alex Morgan' && i.by === 'Alex Morgan'));
+  assert.equal(r.pr.automatic, 'Alex Morgan');
+  assert.equal(r.roles['tester-2'].automatic, 'Alex Morgan');
+  assert.equal(r.merges.at(-1).automatic, 'Alex Morgan');
+  assert.equal(r.roles.developer.automatic, undefined, 'the developer was started by a person');
+  // The lanes it started say so.
+  assert.equal(b.roleSessions(run.slug).install.automatic, 'Alex Morgan');
+
+  // Off: nothing more happens, and run.json says who turned it off.
+  assert.equal((await b.setAutoAdvance(run.slug, { on: false })).ok, true);
+  assert.equal((await b.call('readRun', [run.slug])).value.autoAdvance.on, false);
 });

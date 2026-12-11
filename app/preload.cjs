@@ -41,6 +41,15 @@ contextBridge.exposeInMainWorld('snowdev', {
   sandboxesOf: (slug, opts) => call('sandboxesOf', String(slug), { check: Boolean(opts?.check) }),
   stopRole: (slug, role) => unwrap(ipcRenderer.invoke('stop-role', slug, role)),
   roleSessions: (slug) => unwrap(ipcRenderer.invoke('role-sessions', slug)),
+  installTarget: (slug, opts) => call('installTarget', String(slug), { tree: opts?.tree === 'pr' ? 'pr' : 'dev' }),
+  autoTargets: (slug) => unwrap(ipcRenderer.invoke('auto-targets', String(slug))),
+  setAutoAdvance: (slug, opts) => unwrap(ipcRenderer.invoke('set-auto-advance', String(slug), opts || {})),
+  autoStatus: (slug) => unwrap(ipcRenderer.invoke('auto-status', String(slug))),
+  onAuto: (fn) => {
+    const listener = (_e, payload) => fn(payload);
+    ipcRenderer.on('auto', listener);
+    return () => ipcRenderer.removeListener('auto', listener);
+  },
   onRole: (fn) => {
     const listener = (_e, payload) => fn(payload);
     ipcRenderer.on('role', listener);

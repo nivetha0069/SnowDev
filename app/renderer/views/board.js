@@ -14,12 +14,14 @@ export async function tabBoard(body, ctx) {
   // A terminal of your own in the run folder, for what the roles can't do for you: sbx mcp auth, codex login, now-sdk install.
   body.append(termPanel(run));
   const sessions = await api.roleSessions(run.slug);
-  const board = { slug: run.slug, run, lanes: {}, installSlot: h('div.install-slot'), stepsSlot: h('div.steps-slot'), agents: null, usage: {}, saved: {} };
+  const board = { slug: run.slug, run, lanes: {}, autoSlot: h('div.auto-slot'), installSlot: h('div.install-slot'), stepsSlot: h('div.steps-slot'), agents: null, usage: {}, saved: {}, auto: null };
   // Lanes whose output was saved on disk, from this or an earlier session of the app (src/role-logs.mjs).
   board.saved = await api.savedLogs(run.slug).catch(() => ({}));
   if (state.info?.features?.agents) board.agents = await api.roleAgents().catch(() => null);
   await loadUsage(board);
-  body.append(board.installSlot, board.stepsSlot);
+  if (state.info?.features?.autoAdvance) board.auto = await api.autoStatus(run.slug).catch(() => null);
+  body.append(board.autoSlot, board.installSlot, board.stepsSlot);
+  drawAuto(board);
   drawInstall(board);
   drawSteps(board);
   const grid = h('div.board');
@@ -28,6 +30,7 @@ export async function tabBoard(body, ctx) {
     if (role === 'verifier' && !state.info?.features?.verifier) continue;
     if (role === 'instance-check' && !state.info?.features?.instanceCheck) continue;
     if (role === 'merge' && !state.info?.features?.steps) continue;
+    if ((role === 'install' || role === 'pull-request') && !state.info?.features?.autoAdvance) continue;
     // The fix rounds come after tester 2 has written qa.md on the merged branch.
     if (ROLE_INFO[role].fix && !(state.info?.features?.fixRounds && (run.files?.['qa.md']?.where === 'pr' || fixResults(run, role).length))) continue;
     const lane = { role, session: sessions[role], refusal: null, raw: false, el: h('div.lane', { 'data-role': role }) };
@@ -68,6 +71,7 @@ export const hiddenEvents = (lines) => lines.filter((l) => !l.entries.length && 
 /** After the run changed: the step line, the install card, and every lane (a refusal may no longer hold). */
 export function redrawBoard(board) {
   document.querySelector('ol.steps')?.replaceWith(stepLine(board.run));
+  drawAuto(board);
   drawInstall(board);
   drawSteps(board);
   for (const l of Object.values(board.lanes)) { l.refusal = null; drawLane(board, l); }
@@ -173,6 +177,82 @@ function allowRoundBox(board, lane) {
 }
 
 /** The pull request and the proof check: steps on this computer once the branches are merged. */
+// ---- auto-advance ----------------------------------------------------------------------------------------------------
+
+const AUTO_KIND = { running: 'note', waiting: 'note', on: 'good', off: 'note', stopped: 'warn', done: 'good' };
+
+/**
+ * The auto-advance card. Off: what it does, and a button that shows what it would act as and on before it is turned
+ * on (that confirmation is the consent). On: who turned it on, what it last did or why it stopped, and a way to turn it
+ * off. The steps it takes are in renderer/steps.js (nextAuto) and src/auto.mjs.
+ */
+export function drawAuto(board) {
+  const f = state.info?.features || {};
+  if (!f.autoAdvance) { board.autoSlot.replaceChildren(); return; }
+  const a = board.run.autoAdvance;
+  const st = board.auto;
+  if (a?.on) {
+    const off = actionButton('Turn off', 'Turning off…', '', async () => {
+      try { await api.setAutoAdvance(board.slug, { on: false }); } catch (e) { toast(e.message, 'bad'); }
+    }, { 'data-action': 'auto-off' });
+    board.autoSlot.replaceChildren(h('div.card.auto-card.on', { 'data-auto': st?.kind || 'on' },
+      h('div.auto-head', h('h3', 'Auto-advance is on'), h('span.chip.auto', 'Automatic'), off),
+      h('p.small', `Turned on by ${a.by} ${when(a.at)}. `,
+        a.alias && a.host ? `Installs with ${a.alias} on ${a.host}` : 'The install target wasn\'t known: it stops before its first install to show it to you',
+        '; ', a.remote ? `pushes to ${a.remote}` : 'the remote wasn\'t known: it stops before pushing to show it to you',
+        a.verifier ? '; runs the verifier after the reviewer.' : '.'),
+      st ? msg(AUTO_KIND[st.kind] || 'note', st.kind === 'stopped' ? 'Stopped: it needs you' : st.kind === 'done' ? 'Done' : null, st.text) : h('p.muted.small', 'It takes the next step when a lane finishes.'),
+      h('p.muted.small', 'It stops for the crawl brief check, the sign-off, an extra fix round, posting the review, any refusal or error, and a failed proof check. Turning it off lets a running lane finish.')));
+    return;
+  }
+  const open = actionButton('Turn on auto-advance…', 'Checking…', '', async () => {
+    try { confirmAuto(board, await api.autoTargets(board.slug)); } catch (e) { toast(e.message, 'bad'); }
+  }, { 'data-action': 'auto-on' });
+  board.autoSlot.replaceChildren(h('div.card.auto-card', { 'data-auto': 'off' },
+    h('div.auto-head', h('h3', 'Auto-advance'), open),
+    h('p.small', 'After each lane finishes, Stott takes the next step itself: installs each new build and runs the developer\'s test round, merges, installs the merged build, runs tester 2 and the fix rounds, opens the pull request, then runs the reviewer and the proof check. It stops wherever you have to decide or look.'),
+    a?.stopped ? msg('warn', 'Stopped: it needs you', `${a.stopped.text} It stopped ${when(a.offAt)} and stays off until you turn it on again.`)
+      : st?.kind === 'off' ? h('p.muted.small', st.text) : null));
+}
+
+/** What turning auto-advance on would act as and on, for the person to confirm. */
+function confirmAuto(board, t) {
+  const line = (label, value, problem) => h('div.auto-target', h('span.muted.small', label), problem ? h('span.small.warn-text', problem) : h('span.mono.small', value));
+  const verifier = t.verifier ? h('input', { type: 'checkbox', id: 'auto-verifier', checked: board.run.autoAdvance?.verifier ? true : null }) : null;
+  const installOk = t.install && !t.install.error;
+  const prOk = t.pr && !t.pr.error;
+  const on = actionButton('Turn on', 'Turning on…', 'primary', async () => {
+    try {
+      await api.setAutoAdvance(board.slug, {
+        on: true, verifier: Boolean(verifier?.checked),
+        alias: installOk ? t.install.alias : null, host: installOk ? t.install.host : null, remote: prOk ? t.pr.remote : null,
+      });
+    } catch (e) { toast(e.message, 'bad'); }
+  }, { 'data-action': 'auto-confirm', disabled: !t.signer });
+  board.autoSlot.replaceChildren(h('div.card.auto-card.confirm', { 'data-auto': 'confirm' },
+    h('h3', 'Turn on auto-advance for this story?'),
+    line('Acts as', t.signer, t.signer ? null : 'Set your name in Settings first.'),
+    line('Installs with', installOk ? `now-sdk alias ${t.install.alias}, on ${t.install.host} (checked: not production)` : '',
+      installOk ? null : `Not known yet: ${t.install?.error?.message || 'the developer hasn\'t built anything.'} So it will stop before its first install and show you where it would install; turn it on again there to confirm.`),
+    line('Pull request', prOk ? `pushes ${t.pr.branch} to ${t.pr.remote}, into ${t.pr.base}` : '',
+      prOk ? null : `Not known yet: ${t.pr?.error?.message || 'no remote.'} So it will stop before pushing and show you where it would push; turn it on again there to confirm.`),
+    verifier ? h('label.small.auto-target', verifier, ' Also run the verifier after the reviewer') : null,
+    h('p.muted.small', 'Every automatic step is labelled in its lane and in run.json as turned on by you. If the install target or the remote changes from what is shown here, it stops.'),
+    h('div.btn-row', on, h('button.btn', { type: 'button', onclick: () => drawAuto(board) }, 'Cancel'))));
+}
+
+api.onAuto?.((p) => {
+  const board = state.board;
+  if (p.kind === 'stopped') toast(`Auto-advance stopped: ${p.text}`, 'warn');
+  if (!board || board.slug !== p.slug) return;
+  board.auto = p;
+  api.readRun(board.slug).then((run) => {
+    if (state.board !== board) return;
+    board.run = run;
+    drawAuto(board);
+  }).catch(() => drawAuto(board));
+});
+
 export function drawSteps(board) {
   const { run } = board;
   const f = state.info?.features || {};
@@ -224,7 +304,8 @@ function prCard(board, next) {
       h('dl.kv',
         h('dt', 'Link'), h('dd.mono', { 'data-pr': run.pr.url }, run.pr.url),
         h('dt', 'Branch'), h('dd', h('span.mono', run.pr.branch), ' into ', h('span.mono', run.pr.base)),
-        h('dt', 'Recorded'), h('dd', `${when(run.pr.at)}, at commit `, h('span.mono', String(run.pr.commit || '').slice(0, 8)))),
+        h('dt', run.pr.automatic ? 'Opened' : 'Recorded'), h('dd', `${when(run.pr.at)}, at commit `, h('span.mono', String(run.pr.commit || '').slice(0, 8)),
+          run.pr.automatic ? `, by auto-advance (turned on by ${run.pr.automatic})` : '')),
       h('div.btn-row',
         h('button.btn.small', { type: 'button', onclick: () => api.copyText(run.pr.url).then(() => toast('Link copied.'), (e) => toast(e.message, 'bad')) }, 'Copy the link'),
         run.files?.['diff.patch'] ? h('button.btn.small', { type: 'button', onclick: () => openRunFile(board, 'diff.patch') }, 'Read diff.patch') : null,
@@ -279,10 +360,11 @@ function gateCard(board, next) {
     } catch (e) { out.replaceChildren(msg('bad', 'The proof check did not run', e.message)); }
   }, { disabled: !canRun, 'data-action': 'run-gate' });
   const commit = (c) => h('span.mono', String(c || '').slice(0, 8));
+  const auto = g?.automatic ? ` Run by auto-advance, which ${g.automatic} turned on.` : '';
   const result = !g ? null : g.passed
-    ? h('div.msg.good', { 'data-gate': 'pass' }, h('h3', 'Passed'), h('p', `On commit `, commit(g.commit), ` ${when(g.at)}.`))
+    ? h('div.msg.good', { 'data-gate': 'pass' }, h('h3', 'Passed'), h('p', `On commit `, commit(g.commit), ` ${when(g.at)}.${auto}`))
     : h('div.msg.bad', { 'data-gate': 'fail' }, h('h3', `Failed: ${g.problems} problem${g.problems === 1 ? '' : 's'}`),
-      h('p', 'On commit ', commit(g.commit), ` ${when(g.at)}. gate.txt lists what is missing. Run the fix rounds, merge again, and take the story through the steps after it.`));
+      h('p', 'On commit ', commit(g.commit), ` ${when(g.at)}.${auto} gate.txt lists what is missing. Run the fix rounds, merge again, and take the story through the steps after it.`));
   return h('div.card.step-card', { id: 'gate-card' },
     h('div.kicker', 'On this computer'),
     h('h2', 'The proof check'),
@@ -364,6 +446,11 @@ export function laneStatus(board, lane) {
     const m = board.run.merges?.at(-1);
     return m ? [m.built ? 'Merged and built' : 'Merged', 'good'] : ['Not started', 'plain'];
   }
+  if (lane.role === 'install') {
+    const i = (board.run.installs || []).at(-1);
+    return i ? [(i.tree || 'dev') === 'pr' ? 'Merged build installed' : 'Build installed', 'good'] : ['Not started', 'plain'];
+  }
+  if (lane.role === 'pull-request') return board.run.pr ? ['Open', 'good'] : ['Not started', 'plain'];
   const past = pastOf(board.run, lane.role);
   if (past) return past.limited ? STATUS.limited : past.code !== 0 ? [`Ended with code ${past.code}`, 'bad'] : past.problems?.length ? STATUS.problems : past.sourced === 0 ? STATUS.unsourced : ['Finished', 'good'];
   return ['Not started', 'plain'];
@@ -412,7 +499,9 @@ export function drawLane(board, lane) {
   const round = /:(test|fix)$/.test(lane.role); // a round follows its role's agent
   const past = host ? null : pastOf(board.run, lane.role);
   const lastMerge = board.run.merges?.at(-1) || null;
-  const finished = s ? s.status === 'finished' : host ? Boolean(lastMerge) : past && past.code === 0 && !past.problems?.length && !past.limited;
+  const lastInstall = (board.run.installs || []).at(-1) || null;
+  const hostDone = lane.role === 'merge' ? Boolean(lastMerge) : lane.role === 'install' ? Boolean(lastInstall) : lane.role === 'pull-request' ? Boolean(board.run.pr) : false;
+  const finished = s ? s.status === 'finished' : host ? hostDone : past && past.code === 0 && !past.problems?.length && !past.limited;
   const cls = `lane${live ? ' running' : ''}${finished ? ' done' : ''}`;
   // A lane that changes state gives a small bounce (styles.css, data-flash); not on first draw.
   if (lane.drawn && lane.el.className !== cls && !state.info?.screenshot) {
@@ -434,8 +523,15 @@ export function drawLane(board, lane) {
     : info.fix ? (past?.round ? board.usage?.[`${harnessRole(lane.role)}-fix${past.round}`] : null) : board.usage?.[lane.role];
   // The verifier starts once there is a pull request and tester-2's qa.md to check.
   const waits = lane.role === 'verifier' ? verifierWaits(board.run) : [];
-  const startLabel = host ? (lastMerge || s ? 'Merge again' : 'Merge and build') : s || past ? 'Start again' : 'Start';
-  const start = actionButton(startLabel, host ? 'Merging…' : 'Starting…', 'primary', () => startLane(board, lane), { disabled: live || waits.length > 0, 'data-action': 'start' });
+  const startLabel = lane.role === 'merge' ? (lastMerge || s ? 'Merge again' : 'Merge and build')
+    : lane.role === 'pull-request' ? (board.run.pr ? 'Push again' : 'Push and open the pull request')
+      : s || past ? 'Start again' : 'Start';
+  const busyLabel = lane.role === 'merge' ? 'Merging…' : lane.role === 'pull-request' ? 'Pushing…' : 'Starting…';
+  // The install lane has a button for each worktree it installs: the merged build once there is a merge.
+  const start = lane.role === 'install'
+    ? [actionButton('Install the developer\'s build', 'Installing…', lastMerge ? '' : 'primary', () => startLane(board, lane, { tree: 'dev' }), { disabled: live, 'data-action': 'install-dev' }),
+      lastMerge ? actionButton('Install the merged build', 'Installing…', 'primary', () => startLane(board, lane, { tree: 'pr' }), { disabled: live, 'data-action': 'install-pr' }) : null].filter(Boolean)
+    : actionButton(startLabel, busyLabel, 'primary', () => startLane(board, lane), { disabled: live || waits.length > 0, 'data-action': 'start' });
   const startOn = (a, label) => actionButton(label || `Start again on ${agentName(a)}`, 'Starting…', 'primary', () => startLane(board, lane, { agent: a }), { 'data-action': `start-on-${a}` });
 
   // The picker: which agent this role runs on from now on (setRoleAgent). The test round follows the developer.
@@ -499,7 +595,8 @@ export function drawLane(board, lane) {
   if (s?.error && s.status === 'failed' && !setup) {
     // An error the harness names (the instance check's PRODUCTION or INSTANCE_UNREACHABLE) gets its own title and advice.
     const known = REFUSALS[s.error.code];
-    parts.push(msg('bad', known?.title || 'The role stopped with an error', known?.text || s.error.message));
+    // A step on this computer says exactly what it refused and why: its own words, not the instance check's advice.
+    parts.push(msg('bad', known?.title || 'The role stopped with an error', (!info.host && known?.text) || s.error.message));
   }
   // The agent wasn't signed in (it answered 401): say so plainly.
   if (s?.authError && !live) {
@@ -532,9 +629,18 @@ export function drawLane(board, lane) {
   const problems = s ? s.result?.problems : past?.problems;
   if (problems?.length) parts.push(msg('bad', 'Changes were not saved', `${problems.join(' ')} Nothing from this run was committed.`));
   if (lane.role === 'verifier' && board.verify && !live) parts.push(verdictBox(board));
-  if (host && lastMerge && !live) {
+  if (lane.role === 'install' && lastInstall && !live) {
+    parts.push(h('p.small', { 'data-install': lastInstall.commit },
+      `Last install ${when(lastInstall.at)}: the ${(lastInstall.tree || 'dev') === 'pr' ? 'merged' : 'developer\'s'} build, commit `, h('span.mono', lastInstall.commit.slice(0, 8)),
+      `, recorded as ${lastInstall.by}${lastInstall.automatic ? ' by auto-advance' : ''}.`));
+  }
+  if (lane.role === 'pull-request' && board.run.pr && !live) {
+    parts.push(h('p.small', { 'data-pr': board.run.pr.url }, `${board.run.pr.automatic ? 'Opened by auto-advance' : 'Recorded'} ${when(board.run.pr.at)}: `,
+      h('span.mono', board.run.pr.url), ` (${board.run.pr.branch} into ${String(board.run.pr.base).replace(/^origin\//, '')}).`));
+  }
+  if (lane.role === 'merge' && lastMerge && !live) {
     parts.push(h('p.small', { 'data-merge': lastMerge.commit }, `Last merge ${when(lastMerge.at)}: commit `, h('span.mono', lastMerge.commit.slice(0, 8)),
-      lastMerge.built ? ', built with now-sdk.' : ', nothing to build.'));
+      lastMerge.built ? ', built with now-sdk' : ', nothing to build', lastMerge.automatic ? `; started by auto-advance, which ${lastMerge.automatic} turned on.` : '.'));
   }
   if (info.fix) {
     const r = fixRoundsOf(board.run, harnessRole(lane.role));
@@ -568,6 +674,8 @@ export function drawLane(board, lane) {
     }
   } else if (!lane.refusal && !setup) {
     parts.push(h('p.quiet.idle', live ? 'Waiting for the first output…' : waits.length ? `Starts once there is ${waits.join(' and ')}.`
+      : lane.role === 'install' ? (lastInstall ? 'Install again after a new build or a merge.' : 'Installs once the developer has built something new. It runs now-sdk install on this computer, with the alias in Settings.')
+      : lane.role === 'pull-request' ? (board.run.pr ? 'Push again after a new merge.' : 'Opens the pull request once tester 2 has passed the merged build.')
       : host ? (lastMerge ? 'Merge again after a fix round or a new build.' : 'Merges once the developer and tester 1 have finished. It runs on this computer, not in a sandbox.')
       : past && !board.saved?.[lane.role] ? `Last run${past.agent ? ` on ${agentName(past.agent)}` : ''} ended ${when(past.finished)}. Its output was in an earlier session of the app.`
       : board.saved?.[lane.role] ? `Its last run started ${when(board.saved[lane.role].start?.started)}.` : 'Nothing yet. Press Start when the step before it is done.'));
@@ -583,7 +691,8 @@ export function drawLane(board, lane) {
 
   lane.el.replaceChildren(
     h('div.lane-head',
-      h('div.lane-title', h('span.avatar', { 'aria-hidden': 'true' }, info.mark), h('div', h('h3', info.name), h('span.lane-id', lane.role)), h(`span.chip.${statusKind}`, statusText)),
+      h('div.lane-title', h('span.avatar', { 'aria-hidden': 'true' }, info.mark), h('div', h('h3', info.name), h('span.lane-id', lane.role)), h(`span.chip.${statusKind}`, statusText),
+        (s ? s.automatic : past?.automatic) ? h('span.chip.auto', { title: `Started by auto-advance, which ${s ? s.automatic : past.automatic} turned on` }, 'Automatic') : null),
       h('p.lane-purpose', info.purpose),
       host ? h('div.agent-row', h('span.agent.host', 'Runs on this computer')) : h('div.agent-row',
         h('span.agent', { 'data-agent': live ? ranOn : agents.current }, h('span.agent-logo', { 'aria-hidden': 'true' }),
@@ -674,7 +783,9 @@ api.onRole((p) => {
   const board = state.board;
   if (!board || board.slug !== p.slug) return;
   const lane = board.lanes[p.role];
-  if (!lane || !lane.session) return;
+  if (!lane) return;
+  // A lane started by auto-advance, not from this board: follow it from its first event.
+  if (!lane.session) lane.session = { slug: p.slug, role: p.role, status: 'running', started: new Date().toISOString(), lines: [], ...(p.type === 'state' ? p.session : {}) };
   if (p.type === 'line') {
     lane.session.lines.push(p.line);
     if (lane.session.lines.length > MAX_LINES) lane.session.lines.splice(0, lane.session.lines.length - MAX_LINES);

@@ -232,6 +232,13 @@ h3 { font-size: 15px; line-height: 1.3; font-weight: 800; margin-bottom: 4px; }
 .chip.bad { background: var(--bad); color: #fff; }
 .chip.note { background: var(--pop); color: var(--pop-ink); }
 .chip.plain { background: var(--track); color: var(--ink-2); }
+.chip.auto { background: var(--pop); color: var(--pop-ink); margin-left: 6px; }
+.auto-card .auto-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.auto-card .auto-head h3 { margin: 0; }
+.auto-card .auto-head .btn { margin-left: auto; }
+.auto-card .auto-target { display: grid; grid-template-columns: 120px 1fr; gap: 10px; align-items: baseline; margin: 8px 0; }
+.auto-card label.auto-target { display: flex; gap: 8px; align-items: center; }
+.warn-text { color: var(--warn-ink); }
 .chip.run { background: var(--p-500); color: #fff; position: relative; padding-left: 22px; }
 .chip.run::before { content: ""; position: absolute; left: 9px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: #fff; animation: blink 1.2s steps(2, start) infinite; }
 @keyframes blink { to { visibility: hidden; } }

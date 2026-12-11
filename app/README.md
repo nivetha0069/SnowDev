@@ -279,6 +279,41 @@ rebuild needs installing again, the card comes back.
 This needs a harness with `recordInstall`. With an older one the test-round lane is hidden and the app refuses the
 test round, because an older harness would run it as a whole new developer build.
 
+### Auto-advance
+
+Off by default, and set per story on its Roles tab. With it on, Stott takes the next step itself each time a lane
+finishes, and stops wherever a person has to decide or look:
+
+1. The developer (or its test round) changed the app: **Install on the instance** installs the developer's worktree
+   from this computer, records the install, and starts the developer's test round. This repeats until a round
+   changes nothing (at most 4 installs).
+2. The developer and tester 1 are both done: **Merge and build**, install the merged build, start tester 2.
+3. Tester 2 found failing tests: the developer's fix round, then tester 1's, each within its 2 rounds, then merge,
+   install and tester 2 again.
+4. Every test passed: **Pull request** pushes the pr branch to the app repository's origin and opens its pull request
+   with `gh` (or reuses the open one), then the reviewer runs, the verifier if you ticked it, then the proof check.
+
+It stops, with a notification, at the crawl brief check, the sign-off, a fix round past the limit, posting the
+review, any refusal or error (a failed install, a sign-in, a sandbox from another story, uncommitted changes), a
+result that isn't clean, tests it can't count in `qa.md`, and a failed proof check. A stop turns it off for that
+story, with the reason on the card; turn it on again once you've looked. **Turn off** lets a running lane finish.
+
+Before it turns on, the card shows what it will act as and on: your name from Settings, the now-sdk alias and the
+instance it installs to (checked through the kiwistack guard: never production, and the alias must point at the
+same instance), and the remote and branch it pushes to. Each automatic install and push holds to what you confirmed
+and stops if it has changed. Installs use now-sdk's own credentials on this computer; nothing new goes into a
+sandbox. Every automatic step is labelled **Automatic** in its lane and recorded in `run.json` with who turned
+auto-advance on (`autoAdvance`, `autoLog`, and `automatic` on the install, merge, pull request, gate and role
+entries).
+
+If the install target or the remote can't be read yet when you turn it on (the developer's worktree has no now-sdk
+until its first build), the card says so, and auto-advance stops before its first install or push to show you the
+target: turn it on again there to confirm it. After Stott restarts, auto-advance stays on for the story but takes no
+step at start-up: it goes on when the next lane finishes, or turn it off and on to have it look now.
+
+The install and pull request lanes can also be started by hand. This needs a harness with `installTree` and `openPr`;
+with an older one the card and the two lanes are hidden.
+
 ## Light and dark
 
 ![Stories in the dark theme](screenshots/15-stories-dark.png)
@@ -344,7 +379,7 @@ quits.
 npm run app:screenshots
 ```
 
-This starts in demo mode, walks through each screen, saves 25 PNGs (13 light, 5 dark, then the verifier's verdict, its sign-in, Settings' sign-ins, the pull request, the proof check, the fix rounds and the crawl brief after the instance check, in dark) to `app/screenshots/`, and
+This starts in demo mode, walks through each screen, saves 26 PNGs (13 light, 5 dark, then the verifier's verdict, its sign-in, Settings' sign-ins, the pull request, the proof check, the fix rounds, the crawl brief after the instance check and auto-advance's confirmation, in dark) to `app/screenshots/`, and
 quits. It exits with an error if a screen fails or the page logs an error. If a screen fails, it also saves `failed-<name>.png`, which is
 git-ignored. To save the PNGs somewhere else, run `npm run app -- --screenshot <folder>`. A relative folder is
 resolved against the folder you ran the command from.

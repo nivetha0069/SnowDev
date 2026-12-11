@@ -60,3 +60,91 @@ export function afterBuild(run, { postReview = true } = {}) {
   if (!run.gate.passed) return { step: 'gated', merge };
   return { step: postReview && !run.pr.reviewPosted ? 'post-review' : 'done', merge };
 }
+
+// ---- auto-advance ----------------------------------------------------------------------------------------------------
+
+/** Installs of the developer's build that auto-advance makes before it stops and asks a person to look. */
+export const MAX_AUTO_DEV_INSTALLS = 4;
+
+const latestOf = (...results) => results.filter(Boolean).sort((a, b) => t(a.finished).localeCompare(t(b.finished))).at(-1) || null;
+
+/**
+ * The step auto-advance takes next on a run, from what the harness recorded (readRun) and tester-2's qa.md results
+ * (qa: { passed, failed, other }, or null when there's no qa.md on the merged branch). One of:
+ *   { do: 'install', tree } | { do: 'start', lane } | { do: 'merge' } | { do: 'open-pr' } | { do: 'gate' }
+ *   { wait, text }: nothing to do until a person starts something (before the build)
+ *   { stop, text }: a person has to decide or look (stop is a short code); auto-advance does nothing more
+ *   { done, text }: the run is through the gate
+ * verifier: run the verifier after the reviewer. limits: the fix rounds each role may still have ({ used, limit }).
+ */
+export function nextAuto(run, { qa = null, verifier = false, postReview = true } = {}) {
+  const roles = run.roles || {};
+  const bad = (lane, r) => ({ stop: 'result', text: `${lane} didn't finish cleanly (${r.limited ? 'it ran out of tokens' : r.problems?.length ? 'its changes weren\'t committed' : `exit code ${r.code}`}). Look at its lane.` });
+  if (['new', 'instance-checked', 'crawled', 'criteria'].includes(run.stage)) return { wait: true, text: 'Sign off the acceptance criteria, then start the developer and tester 1. Auto-advance takes over when they finish.' };
+  if (!roles.developer) return { wait: true, text: 'Start the developer and tester 1. Auto-advance takes over when they finish.' };
+
+  // The developer's build and test rounds: install each build that changed the app, then test it, until a round
+  // changes nothing more. The fix rounds after tester-2 are followed by a merge instead.
+  const build = latestOf(roles.developer, roles['developer:test']);
+  if (!good(build)) return bad('The developer', build);
+  if (build.needsInstall) {
+    const installs = (run.installs || []).filter((i) => (i.tree || 'dev') === 'dev');
+    const last = installs.at(-1);
+    if (!last || t(last.at) < t(build.finished)) {
+      if (installs.length >= MAX_AUTO_DEV_INSTALLS) return { stop: 'loop', text: `The developer has changed the app after ${installs.length} installs and test rounds. Look at its lane before going on.` };
+      return { do: 'install', tree: 'dev' };
+    }
+    return { do: 'start', lane: 'developer:test' };
+  }
+  if (!roles['tester-1']) return { wait: true, text: 'Start tester 1. Auto-advance takes over when it finishes.' };
+  if (!good(roles['tester-1'])) return bad('Tester 1', roles['tester-1']);
+
+  // Tester 2 found failures in the latest merge: each role's fix round, once per tester-2 run and within its limit,
+  // and only then the merge again (afterBuild would merge after the first fix round alone).
+  const t2 = roles['tester-2'];
+  const lastMerge = (run.merges || []).at(-1);
+  if (lastMerge && good(t2) && t(t2.finished) >= t(lastMerge.at) && qa?.failed > 0) {
+    for (const role of ['developer', 'tester-1']) {
+      const since = fixResults(run, `${role}:fix`).filter((x) => t(x.result.finished) >= t(t2.finished));
+      if (since.length) {
+        if (!good(since.at(-1).result)) return bad(`${role === 'developer' ? 'The developer' : 'Tester 1'}'s fix round`, since.at(-1).result);
+        continue;
+      }
+      const { used, limit } = fixRoundsOf(run, role);
+      if (used >= limit) return { stop: 'rounds', text: `Tester 2 found ${qa.failed} failing ${qa.failed === 1 ? 'test' : 'tests'} and ${role === 'developer' ? 'the developer' : 'tester 1'} has had all ${limit} fix rounds. Allow another round or take over.` };
+      return { do: 'start', lane: `${role}:fix` };
+    }
+    return { do: 'merge' };
+  }
+
+  const next = afterBuild(run, { postReview });
+  switch (next.step) {
+    case 'building': return { wait: true, text: 'Waiting for the developer and tester 1.' };
+    case 'merge': case 'merge-again': return { do: 'merge' };
+    case 'install-pr': return { do: 'install', tree: 'pr' };
+    case 'tester-2': {
+      // A tester-2 run of this merge that ended badly is a person's to look at, not to run again.
+      if (t2 && t(t2.finished) >= t(next.merge?.at)) return bad('Tester 2', t2);
+      return { do: 'start', lane: 'tester-2' };
+    }
+    case 'record-pr': case 'record-pr-again': {
+      if (!qa) return { stop: 'qa', text: 'Tester 2 finished without a qa.md on the merged branch. Look at its lane.' };
+      if (qa.failed > 0 || qa.other > 0 || qa.passed === 0) return { stop: 'qa', text: 'Tester 2\'s qa.md doesn\'t say clearly that every test passed. Read it before the pull request is opened.' };
+      return { do: 'open-pr' };
+    }
+    case 'reviewer': {
+      const rv = roles.reviewer;
+      if (rv && t(rv.finished) >= t(run.pr?.at)) return bad('The reviewer', rv);
+      return { do: 'start', lane: 'reviewer' };
+    }
+    case 'gate': {
+      const v = roles.verifier;
+      if (verifier && !(v && t(v.finished) >= t(run.pr?.at))) return { do: 'start', lane: 'verifier' };
+      if (verifier && !good(v)) return bad('The verifier', v);
+      return { do: 'gate' };
+    }
+    case 'gated': return { stop: 'gate', text: 'The proof check failed. gate.txt lists what is missing.' };
+    case 'post-review': return { stop: 'post-review', text: 'The proof check passed. Posting the review on the pull request is yours to decide.' };
+    default: return { done: true, text: 'The story is through the proof check.' };
+  }
+}

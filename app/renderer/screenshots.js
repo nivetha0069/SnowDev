@@ -132,6 +132,15 @@ export const SCREENSHOT_ACTIONS = {
     await go({ name: 'run', slug: await findRun('Equipment for new starters'), tab: 'brief' });
     await waitFor(() => /Release family: Australia/.test(document.getElementById('brief-text')?.value || ''));
   },
+  // Auto-advance on the furthest story: what it would act as and on, before it is turned on (nothing is turned on).
+  'auto-advance': async () => {
+    await go({ name: 'run', slug: await findRun('Laptop refresh approvals'), tab: 'board' });
+    const on = document.querySelector('[data-action="auto-on"]');
+    if (!on) { document.querySelector('.board').scrollIntoView({ block: 'start' }); return; }
+    on.click();
+    await waitFor(() => document.querySelector('[data-auto="confirm"]'), 20_000);
+    document.querySelector('.auto-slot').scrollIntoView({ block: 'start' });
+  },
   'board-finished': async () => {
     await go({ name: 'run', slug: await findRun('Clearer label on the equipment form'), tab: 'board' });
     document.querySelector('.board').scrollIntoView({ block: 'start' });
