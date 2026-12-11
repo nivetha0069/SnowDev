@@ -163,6 +163,16 @@ test('a scope document stands in for the story, turns the crawl off, and reaches
   assert.match(execCall.args.at(-4), /scope\.md in the run folder.*stories\.md.*## Not in this story/s);
 });
 
+test('a scope run can turn the crawl on: the brief is written from the document, redacted, and still needs checking', async () => {
+  const { h } = await setup();
+  const run = await h.createRun({ title: 'Stories', crawl: true, scope: { name: 'stories.md', text: `## S1 Intake\nAs an employee, I want to report an issue on ${HOST}, so that it is fixed.` } });
+  assert.equal(run.crawl, true);
+  const brief = await h.readRunFile(run.slug, 'crawl-brief.md');
+  assert.match(brief, /## S1 Intake/);
+  assert.doesNotMatch(brief, new RegExp(HOST.replace(/\./g, '\\.')));
+  await assert.rejects(h.startRole(run.slug, 'crawler'), { code: 'BRIEF_NOT_CHECKED' });
+});
+
 test('sign-off: criteria parse, the line matches the proof gate, and the -dev and -acceptance branches appear', async () => {
   const { h, app } = await setup();
   const run = await h.createRun({ story: 'Equipment requests', crawl: false });
@@ -708,7 +718,7 @@ function shellSbx(state, writeFiles) {
     if (cmd.startsWith('test -x')) return { code: state.installed[cmd.split('/').pop()] ? 0 : 1, stdout: '', stderr: '' };
     if (cmd.includes('agy-install.sh')) { state.installed.agy = true; return { code: 0, stdout: '', stderr: '' }; }
     if (cmd.includes('mcp_config.json')) { state.mcp = cmd; return { code: 0, stdout: '', stderr: '' }; }
-    if (/agy models$/.test(cmd)) return state.signedIn ? { code: 0, stdout: 'gemini-4-neon-high\tGemini 4 Neon (High)\n', stderr: '' } : { code: 1, stdout: '', stderr: 'authentication required' };
+    if (/agy models$/.test(cmd)) return state.signedIn ? { code: 0, stdout: state.models || 'gemini-4-neon-high\tGemini 4 Neon (High)\n', stderr: '' } : { code: 1, stdout: '', stderr: 'authentication required' };
     if (args.some((a) => /\/(agy|muse)$/.test(a))) {
       writeFiles();
       state.ran = args;
@@ -742,7 +752,13 @@ test('the verifier runs on agy: installs it for its own sandbox, needs a sign-in
   assert.match(state.mcp, /MCP_GATEWAY_URL/);
   assert.equal(state.ran, undefined, 'the agent never ran signed out');
 
+  // Signed in with an account that doesn't offer Neon: refused, not run on the wrong model.
   state.signedIn = true;
+  state.models = 'gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\n';
+  await assert.rejects((await h.startRole(ready.run.slug, 'verifier')).done, (e) => e.code === 'NOT_SIGNED_IN' && /\/logout/.test(e.message));
+  assert.equal(state.ran, undefined);
+  delete state.models;
+
   const logs = [];
   const result = await (await h.startRole(ready.run.slug, 'verifier', { onLog: (l) => logs.push(l) })).done;
   assert.equal(result.code, 0);

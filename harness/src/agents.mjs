@@ -45,7 +45,10 @@ export async function signInStatus(ctx, sbx, name, agent) {
     if ((await run(['exec', name, 'test', '-x', AGY])).code !== 0) return { setUp: false, signedIn: false, command: null };
     // Listing models needs a signed-in account; a sandbox nobody has signed in to exits with an error.
     const models = await run(['exec', name, AGY, 'models'], { timeout: 2 * 60_000 });
-    return { setUp: true, signedIn: models.code === 0 && /gemini/i.test(models.stdout), command };
+    const signedIn = models.code === 0 && /gemini/i.test(models.stdout);
+    // An account without the model (a different Google account, or a plan without Neon) is signed in but can't run it.
+    const hasModel = signedIn && models.stdout.split(/\r?\n/).some((l) => l.split(/\s/)[0] === AGENT_SPECS.agy.model);
+    return { setUp: true, signedIn, hasModel, command };
   }
   if (agent === 'muse') {
     const command = `sbx exec -it ${name} sh`;
@@ -95,10 +98,14 @@ export async function prepareAgent(ctx, sbx, name, agent, { role, staticMcp, ste
       throw new HarnessError('SETUP_FAILED', `Pointing the Antigravity CLI at the sandbox's MCP gateway failed: ${(c.stderr || c.stdout).trim()}`,
         { command: `sbx exec -it ${name} sh` });
     }
-    const { signedIn, command } = await signInStatus(ctx, sbx, name, agent);
+    const { signedIn, hasModel, command } = await signInStatus(ctx, sbx, name, agent);
     if (!signedIn) {
       throw new HarnessError('NOT_SIGNED_IN', `The Antigravity CLI isn't signed in in the sandbox ${name}. Sign in once, in a terminal: ` +
         `${command}, choose Google OAuth, open the link it prints and paste the code back. Then start ${role} again.`, { command });
+    }
+    if (!hasModel) {
+      throw new HarnessError('NOT_SIGNED_IN', `The Google account signed in to the sandbox ${name} doesn't offer ${AGENT_SPECS.agy.model}. ` +
+        `Sign in with the account that has Gemini 4 Neon: run ${command}, type /logout, then sign in again. Then start ${role} again.`, { command });
     }
     return;
   }

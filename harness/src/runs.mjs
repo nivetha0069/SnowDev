@@ -92,13 +92,17 @@ record values the harness missed, and puts their name and the date on "Checked b
 `;
 }
 
-export async function createRun(ctx, { story, title, crawl = true, scope = null } = {}) {
-  // A scope document (a BRD, runbook or statement of work) can stand in for the story. Its text is saved as scope.md;
-  // the requirements role splits it into stories. The crawl stays off: a scope document names the client.
+export async function createRun(ctx, { story, title, crawl, scope = null } = {}) {
+  // A scope document (a BRD, runbook, statement of work or a file of user stories) can stand in for the story. Its
+  // text is saved as scope.md; the requirements role splits it into stories, or keeps them if it already is stories.
+  // The crawl is off for a scope run unless the caller asks for it (crawl: true): a scope document usually names the
+  // client, so its brief is written from the document and a person must check it before the crawler sees it.
   if (scope) {
     if (!scope.text || !String(scope.text).trim()) throw new HarnessError('BAD_INPUT', 'The scope document is empty.');
     if (!story || !String(story).trim()) story = `Build what the scope document ${scope.name || 'scope.md'} describes.`;
-    crawl = false;
+    crawl = crawl === true;
+  } else {
+    crawl = crawl !== false;
   }
   if (!story || !String(story).trim()) throw new HarnessError('BAD_INPUT', 'The story is empty.');
   const settings = loadSettings(ctx);
@@ -130,7 +134,7 @@ Written by the requirements role in recon.md and acceptance.md.
 Started (UTC): ${utcStamp(now)}
 `);
   if (scope) write('scope.md', `${String(scope.text).trim()}\n`);
-  if (crawl) write('crawl-brief.md', crawlBrief(ctx, { title: name, story: String(story), slug }));
+  if (crawl) write('crawl-brief.md', crawlBrief(ctx, { title: name, story: scope ? String(scope.text) : String(story), slug }));
   else write('decisions.md', `# Decisions\n\nCrawl: skipped (${scope ? 'the run works from a scope document, which names the client' : 'the person who started the run turned the crawl off'})\n`);
 
   const meta = { slug, title: name, created: now.toISOString(), crawl: Boolean(crawl), branches: { story: branch }, roles: {}, ...(scope ? { scope: { name: scope.name || 'scope.md' } } : {}) };
@@ -570,7 +574,7 @@ export function parseAcceptance(text) {
       id: parts[i],
       title: body.split('\n')[0].trim(),
       given: field('Given'), when: field('When'), then: field('Then'),
-      definition: field('Definition'), fact: field('Fact'), requirement: field('Requirement'),
+      definition: field('Definition'), fact: field('Fact'), requirement: field('Requirement'), reach: field('Reach'),
     });
   }
   const openQuestions = section(text, '## Open questions').split('\n').map((l) => l.replace(/^\s*[-*\d.]+\s*/, '').trim()).filter(Boolean);
