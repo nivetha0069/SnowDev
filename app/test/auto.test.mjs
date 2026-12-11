@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX_AUTO_DEV_INSTALLS, nextAuto } from '../renderer/steps.js';
+import { qaResults } from '../renderer/verdicts.js';
 import { autoNotice, roleNotice } from '../src/notices.mjs';
 
 const at = (m) => `2026-12-11T10:${String(m).padStart(2, '0')}:00.000Z`;
@@ -49,6 +50,20 @@ test('after tester 2: fix rounds for failures within their limit, the pull reque
   const spent = { ...base, fixRounds: { developer: 2 } };
   assert.equal(nextAuto(spent, { qa: failing }).stop, 'rounds');
   assert.deepEqual(nextAuto({ ...spent, extraRounds: [{ role: 'developer' }] }, { qa: failing }), { do: 'start', lane: 'developer:fix' });
+});
+
+test('a qa.md in the tester\'s own shape (plain AC lines, disabled tests, a FAIL verdict) starts the fix rounds', () => {
+  const base = { roles: { developer: ok(1), 'tester-1': ok(2), 'tester-2': ok(6) }, merges: [{ at: at(3) }], installs: [{ tree: 'pr', at: at(4) }] };
+  const qa = qaResults('# QA\n\n**Verdict: FAIL.** The merge was installed.\n\n## ATF\n\n- Developer suite passed 5 of 5.\n\n'
+    + 'AC1: failed at step 4 (Unable to find element).\nAC2: passed\nAC5: disabled (breach unverified).\n\n## Findings\n');
+  assert.deepEqual(nextAuto(base, { qa }), { do: 'start', lane: 'developer:fix' });
+  // Only the verdict says it fails: still the fix rounds, never the pull request.
+  const verdictOnly = { passed: 0, failed: 0, other: 0, verdict: 'fail' };
+  assert.deepEqual(nextAuto(base, { qa: verdictOnly }), { do: 'start', lane: 'developer:fix' });
+  assert.match(nextAuto({ ...base, fixRounds: { developer: 2 } }, { qa: verdictOnly }).text, /found that the build fails/);
+  // Disabled tests alone aren't failures to fix: a person decides.
+  assert.equal(nextAuto(base, { qa: { passed: 2, failed: 0, other: 1, verdict: null } }).stop, 'qa');
+  assert.equal(nextAuto(base, { qa: { passed: 3, failed: 0, other: 0, verdict: 'fail' } }).do, 'start');
 });
 
 test('after the pull request: reviewer, the verifier when chosen, the gate; a failed gate and posting stop it', () => {

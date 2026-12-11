@@ -3,6 +3,8 @@
 // proof check is older than the work after it. These read the times the harness records instead (readRun: roles,
 // merges, installs, pr, gate). No DOM here: the tests import this file.
 
+import { qaFailing } from './verdicts.js';
+
 /** Fix rounds each role gets before a person has to allow more (the harness's MAX_FIX_ROUNDS). */
 export const FIX_ROUNDS = 2;
 
@@ -70,7 +72,7 @@ const latestOf = (...results) => results.filter(Boolean).sort((a, b) => t(a.fini
 
 /**
  * The step auto-advance takes next on a run, from what the harness recorded (readRun) and tester-2's qa.md results
- * (qa: { passed, failed, other }, or null when there's no qa.md on the merged branch). One of:
+ * (qa: qaResults' { passed, failed, other, verdict }, or null when there's no qa.md on the merged branch). One of:
  *   { do: 'install', tree } | { do: 'start', lane } | { do: 'merge' } | { do: 'open-pr' } | { do: 'gate' }
  *   { wait, text }: nothing to do until a person starts something (before the build)
  *   { stop, text }: a person has to decide or look (stop is a short code); auto-advance does nothing more
@@ -103,7 +105,7 @@ export function nextAuto(run, { qa = null, verifier = false, postReview = true }
   // and only then the merge again (afterBuild would merge after the first fix round alone).
   const t2 = roles['tester-2'];
   const lastMerge = (run.merges || []).at(-1);
-  if (lastMerge && good(t2) && t(t2.finished) >= t(lastMerge.at) && qa?.failed > 0) {
+  if (lastMerge && good(t2) && t(t2.finished) >= t(lastMerge.at) && qaFailing(qa)) {
     for (const role of ['developer', 'tester-1']) {
       const since = fixResults(run, `${role}:fix`).filter((x) => t(x.result.finished) >= t(t2.finished));
       if (since.length) {
@@ -111,7 +113,7 @@ export function nextAuto(run, { qa = null, verifier = false, postReview = true }
         continue;
       }
       const { used, limit } = fixRoundsOf(run, role);
-      if (used >= limit) return { stop: 'rounds', text: `Tester 2 found ${qa.failed} failing ${qa.failed === 1 ? 'test' : 'tests'} and ${role === 'developer' ? 'the developer' : 'tester 1'} has had all ${limit} fix rounds. Allow another round or take over.` };
+      if (used >= limit) return { stop: 'rounds', text: `Tester 2 found ${qa.failed ? `${qa.failed} failing ${qa.failed === 1 ? 'test' : 'tests'}` : 'that the build fails'} and ${role === 'developer' ? 'the developer' : 'tester 1'} has had all ${limit} fix rounds. Allow another round or take over.` };
       return { do: 'start', lane: `${role}:fix` };
     }
     return { do: 'merge' };
@@ -129,7 +131,7 @@ export function nextAuto(run, { qa = null, verifier = false, postReview = true }
     }
     case 'record-pr': case 'record-pr-again': {
       if (!qa) return { stop: 'qa', text: 'Tester 2 finished without a qa.md on the merged branch. Look at its lane.' };
-      if (qa.failed > 0 || qa.other > 0 || qa.passed === 0) return { stop: 'qa', text: 'Tester 2\'s qa.md doesn\'t say clearly that every test passed. Read it before the pull request is opened.' };
+      if (qaFailing(qa) || qa.other > 0 || qa.passed === 0) return { stop: 'qa', text: 'Tester 2\'s qa.md doesn\'t say clearly that every test passed. Read it before the pull request is opened.' };
       return { do: 'open-pr' };
     }
     case 'reviewer': {

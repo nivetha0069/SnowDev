@@ -288,14 +288,14 @@ finishes, and stops wherever a person has to decide or look:
    from this computer, records the install, and starts the developer's test round. This repeats until a round
    changes nothing (at most 4 installs).
 2. The developer and tester 1 are both done: **Merge and build**, install the merged build, start tester 2.
-3. Tester 2 found failing tests: the developer's fix round, then tester 1's, each within its 2 rounds, then merge,
-   install and tester 2 again.
+3. Tester 2 found failing tests (a criterion line under `## ATF` that failed, or `Verdict: FAIL`): the developer's
+   fix round, then tester 1's, each within its 2 rounds, then merge, install and tester 2 again.
 4. Every test passed: **Pull request** pushes the pr branch to the app repository's origin and opens its pull request
    with `gh` (or reuses the open one), then the reviewer runs, the verifier if you ticked it, then the proof check.
 
 It stops, with a notification, at the crawl brief check, the sign-off, a fix round past the limit, posting the
 review, any refusal or error (a failed install, a sign-in, a sandbox from another story, uncommitted changes), a
-result that isn't clean, tests it can't count in `qa.md`, and a failed proof check. A stop turns it off for that
+result that isn't clean, tests it can't count in `qa.md` or that tester 2 disabled, and a failed proof check. A stop turns it off for that
 story, with the reason on the card; turn it on again once you've looked. **Turn off** lets a running lane finish.
 
 Installs run now-sdk from this computer's own copy of the worktree's packages (`~/.kiwistack/host-sdk/`, installed

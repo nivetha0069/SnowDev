@@ -181,7 +181,7 @@ test('verdicts are read the way the harness reads them, and only plain words are
     ['security', '0 critical findings'], ['security', 'No findings'], ['slop', 'not clean'], ['review', 'See the notes below'], ['review', null]]) {
     assert.equal(kindOf(id, line), 'none', `${id}: ${line}`);
   }
-  assert.deepEqual(qaResults('# QA\n\n## ATF\n- AC1 passed\n- AC2 failed: no approval\n- AC3 not run\n\n## Findings\n- AC9 passed'), { passed: 1, failed: 2, other: 0 });
+  assert.deepEqual(qaResults('# QA\n\n## ATF\n- AC1 passed\n- AC2 failed: no approval\n- AC3 not run\n\n## Findings\n- AC9 passed'), { passed: 1, failed: 2, other: 0, verdict: null });
   const pills = verdictPills({ gate: { passed: false, problems: 3 }, files: { 'gate.txt': {} } }, {
     'qa.md': '## ATF\n- AC1 passed\n', 'review.md': 'Verdict: ship', 'security.md': '', 'slop.md': '## Verdict\nclean',
   });
@@ -210,4 +210,61 @@ test('the usage rollup never presents a partial price as the whole', () => {
   assert.match(text, /^The last run of each role: 2 runs, 15 min/);
   assert.match(text, /\$1\.50 at list price for the run that gives one; one run has no price, so the story cost more than that\./);
   assert.equal(rollupText(rollup({})), null);
+});
+
+
+// tester 2's qa.md from a real run, with the instance and names left out: plain AC lines, as roles/tester asks.
+const REAL_QA = `# QA
+
+**Verdict: FAIL.** Sandbox example.service-now.com. The harness identified the installed merge.
+
+## ATF
+
+There is no CI yet and no \`ci.log\`.
+
+- Developer suite \`stories - all\` passed 5 of 5 in 40 seconds.
+- Acceptance suite finished with status \`error\`: 7 passed, 5 failed assertions or steps, and 3 test execution errors.
+
+AC1: failed at step 4 (Line 3: Unable to find element with label "/short description/i").
+AC2: passed
+AC3: passed
+AC4: passed
+AC5: disabled (controlled SLA breach and delivery unverified).
+AC6: disabled (scheduled close and caller reopen unverified); developer test passed aged close and reopened exclusion.
+AC7: disabled (business-day chase and caller reply unverified); developer test passed the no-notice-within-gap case.
+AC8: passed
+AC9: failed at step 3 (Line 4: Unable to find element with text "Upcoming").
+AC10: failed at step 7 (FAILURE: The 'Incident' list could not be found on the currently open page).
+AC11: failed at step 4 (Mandatory true not set on field subcategory: cross-scope access denied.).
+AC12: passed
+AC13: failed at step 3 (Step execution failed with error: Cannot read properties of undefined (reading 'id')).
+AC14: failed at step 3 (Step execution failed with error: Cannot read properties of undefined (reading 'id')).
+AC15: failed at step 4 (Step execution failed with error: Cannot read properties of undefined (reading 'id')).
+AC16: passed
+AC17: disabled (knowledge workflow and stale flag unverified).
+AC18: passed
+AC19: disabled (digest content and empty run unverified).
+AC20: failed at step 2 (Line 5: Unable to find element with text "IT").
+AC21: disabled (dashboard comparison unverified).
+AC22: disabled (banner toggle unverified).
+
+The AC lines record ATF's reported outcomes. AC4 still has an open part.
+
+## Reach
+- AC1 passed in the browser too.
+`;
+
+test('qaResults reads the tester\'s own shape: plain AC lines, disabled tests, the verdict; prose and other sections don\'t count', () => {
+  assert.deepEqual(qaResults(REAL_QA), { passed: 7, failed: 8, other: 7, verdict: 'fail' });
+  const pill = verdictPills(null, { 'qa.md': REAL_QA })[0];
+  assert.deepEqual([pill.kind, pill.text], ['bad', '7 of 22 acceptance tests passed, 8 failed, 7 not run']);
+  // Bold ids, a dash, and tables: by the first status word on a line, by the last cell with one in a row.
+  assert.deepEqual(qaResults('## ATF\n**AC1** \u2014 passed\n* AC2 - errored\n| AC3 | Approval fails without a manager | passed |\n| AC4 | Escalation | failed |\n| --- | --- | --- |'),
+    { passed: 2, failed: 2, other: 0, verdict: null });
+  assert.deepEqual(qaResults('## ATF\nAC1: see below\nAC12 checks the approval.\n'), { passed: 0, failed: 0, other: 2, verdict: null }, 'no status word: not a pass');
+  // Only the verdict: failing, never green.
+  const v = qaResults('Verdict: FAIL\n\n## ATF\nThe suite didn\'t run.\n');
+  assert.deepEqual(v, { passed: 0, failed: 0, other: 0, verdict: 'fail' });
+  assert.deepEqual((({ kind, text }) => [kind, text])(verdictPills(null, { 'qa.md': 'Verdict: FAIL\n\n## ATF\nThe suite didn\'t run.\n' })[0]), ['bad', 'verdict fail, no per-criterion results']);
+  assert.equal(qaResults('## Verdict\n\n**Verdict:** PASS\n\n## ATF\nAC1: passed\n').verdict, 'pass');
 });

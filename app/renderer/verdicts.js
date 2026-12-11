@@ -36,17 +36,46 @@ export function kindOf(id, line) {
   return 'none';
 }
 
-/** qa.md's "## ATF" results: { passed, failed, other } counted from its lines. */
+// A criterion's result, by its status word. disabled: the test isn't run, a person decides; not a failure to fix.
+const STATUS = /\b(pass(?:ed|es)?|fail(?:ed|s|ure)?|error(?:ed|s)?|not run|unverified|skipped|disabled)\b/gi;
+const statusOf = (word) => (/^pass/i.test(word) ? 'passed' : /^disabled$/i.test(word) ? 'other' : 'failed');
+
+/**
+ * qa.md's "## ATF" results: { passed, failed, other, verdict }. One line per criterion, as roles/tester asks
+ * (`AC1: passed`, `AC2: failed at step 3 (...)`), bulleted or not, or a table row naming it. A line counts by its
+ * first status word (`AC6: disabled (...); the developer's test passed` is disabled); a table row by its last cell
+ * with one. Prose that only mentions a criterion doesn't count. verdict: 'pass', 'fail' or null, from a
+ * `Verdict: PASS|FAIL` line anywhere in the file.
+ */
 export function qaResults(text) {
-  const body = (String(text ?? '').split(/^## ATF\s*$/m)[1] || '').split(/^## /m)[0];
-  const r = { passed: 0, failed: 0, other: 0 };
-  for (const l of body.split('\n').map((x) => x.trim()).filter((x) => /^[-*|]/.test(x) && /\bAC\d+\b/.test(x))) {
-    if (/\b(fail(ed|s)?|not run|unverified|skipped)\b/i.test(l)) r.failed++;
-    else if (/\bpass(ed|es)?\b/i.test(l)) r.passed++;
-    else r.other++;
+  const all = String(text ?? '');
+  const body = (all.split(/^## ATF\s*$/m)[1] || '').split(/^## /m)[0];
+  const r = { passed: 0, failed: 0, other: 0, verdict: null };
+  for (const l of body.split('\n').map((x) => x.trim())) {
+    let status = null;
+    if (/^\|/.test(l)) {
+      const cells = l.split('|').map((c) => c.trim()).filter(Boolean);
+      if (!cells.some((c) => /^\W*AC\d+\b/.test(c))) continue;
+      for (const c of cells.slice().reverse()) {
+        const m = c.match(STATUS);
+        if (m && !/^\W*AC\d+\b/.test(c)) { status = statusOf(m[0]); break; }
+      }
+    } else {
+      // The line starts with the criterion, after a bullet or bold marks.
+      const m = l.match(/^(?:[-*+]\s+)?[*_]*AC\d+\b[*_]*(.*)$/);
+      if (!m) continue;
+      const word = m[1].match(STATUS);
+      status = word ? statusOf(word[0]) : null;
+    }
+    r[status || 'other']++;
   }
+  const v = all.match(/^[\s>*_#-]*Verdict[\s*_:]*(pass(?:ed)?|fail(?:ed)?)\b/im);
+  if (v) r.verdict = /^pass/i.test(v[1]) ? 'pass' : 'fail';
   return r;
 }
+
+/** Tester 2's qa.md says something fails: a failing criterion, or its verdict when no criterion line parsed. */
+export const qaFailing = (q) => !!q && (q.failed > 0 || q.verdict === 'fail');
 
 /**
  * The pills, in order: { id, label, file, kind, text }. texts holds the files that exist (name -> text); run gives
@@ -59,8 +88,9 @@ export function verdictPills(run, texts) {
     const total = q.passed + q.failed + q.other;
     pills.push({
       id: 'qa', label: 'QA', file: 'qa.md',
-      kind: !total ? 'none' : q.failed ? 'bad' : q.other ? 'warn' : 'good',
-      text: !total ? 'no acceptance test results' : `${q.passed} of ${total} acceptance tests passed`,
+      kind: qaFailing(q) ? 'bad' : !total ? 'none' : q.other ? 'warn' : 'good',
+      text: !total ? (q.verdict === 'fail' ? 'verdict fail, no per-criterion results' : 'no acceptance test results')
+        : `${q.passed} of ${total} acceptance tests passed${q.failed ? `, ${q.failed} failed` : ''}${q.other ? `, ${q.other} not run` : ''}`,
     });
   }
   for (const [id, label, file] of [['review', 'Review', 'review.md'], ['security', 'Security', 'security.md'], ['slop', 'Slop', 'slop.md']]) {
