@@ -27,10 +27,19 @@ export async function tabCriteria(body, ctx) {
   const answers = new Map();
   let answersTyped = false;
   const answerStatus = h('div');
+  /** The edited text with the typed answers in it; refuses if a question someone answered is gone from the text. */
+  const withAnswers = () => {
+    const out = answerQuestions(editor.value, answers);
+    const saved = new Set(answeredQuestions(out).map((x) => x.question));
+    const lost = [...answers].filter(([q, a]) => a.trim() && !saved.has(q)).map(([q]) => q);
+    if (lost.length) throw new Error(`The answer to "${lost[0]}" has nowhere to go: that question is no longer under "Open questions" in the text. Put it back, or clear the answer.`);
+    return out;
+  };
   const saveAnswers = actionButton('Save the answers', 'Saving…', 'primary', async () => {
     answerStatus.replaceChildren();
     try {
-      await api.saveAcceptance(run.slug, answerQuestions(acc.text, answers));
+      // One write path: the text as edited below, with the answers written into it.
+      await api.saveAcceptance(run.slug, withAnswers());
       toast('Answers saved into acceptance.md.');
       await go({ name: 'run', slug: run.slug, tab: 'criteria' });
     } catch (e) { answerStatus.replaceChildren(msg('bad', 'Not saved', e.message)); }
@@ -88,7 +97,7 @@ export async function tabCriteria(body, ctx) {
   const saveBtn = actionButton('Save changes', 'Saving…', 'primary', async () => {
     editStatus.replaceChildren();
     try {
-      await api.saveAcceptance(run.slug, editor.value);
+      await api.saveAcceptance(run.slug, withAnswers());
       await go({ name: 'run', slug: run.slug, tab: 'criteria' });
     } catch (e) { editStatus.replaceChildren(msg('bad', 'Not saved', e.message)); }
   }, { disabled: true });
@@ -106,13 +115,13 @@ export async function tabCriteria(body, ctx) {
   function updateSign() {
     const reason = signed ? `Already signed off by ${signed.name}.`
       : !acc.criteria.length ? 'There are no criteria to sign off.'
-        : dirty ? 'Save your changes to the text first.'
-          : answersTyped ? 'Save your answers first.'
+        : answersTyped ? 'Save your answers first.'
+          : dirty ? 'Save your changes to the text first.'
             : !name.value.trim() ? 'Type your name to sign off.' : '';
-    // One save at a time: the answers and the text editor both write acceptance.md.
-    saveBtn.disabled = !dirty || answersTyped;
-    saveAnswers.disabled = !answersTyped || dirty;
-    answersWhy.textContent = answersTyped && dirty ? 'Save or undo your changes to the text first.' : '';
+    // Either button saves both: the edited text with the typed answers written in.
+    saveBtn.disabled = !dirty && !answersTyped;
+    saveAnswers.disabled = !answersTyped && !dirty;
+    answersWhy.textContent = answersTyped && dirty ? 'Saving keeps your changes to the text as well.' : '';
     signBtn.disabled = Boolean(reason);
     why.textContent = reason || `${acc.criteria.length} ${acc.criteria.length === 1 ? 'criterion' : 'criteria'}${acc.openQuestions.length ? `, ${acc.openQuestions.length} open ${acc.openQuestions.length === 1 ? 'question' : 'questions'}` : ''}${left?.length ? `, ${left.length} not in this story` : ''}.`;
     if (reason) confirmRow.hidden = true;

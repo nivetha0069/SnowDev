@@ -130,28 +130,60 @@ test('the diff viewer is only ever text too, and long files wait for a click', (
   const root = renderDiff(PATCH);
   assertInert(root);
   assert.ok(root.textContent.includes("const c = '<script>alert(1)</script>';"));
-  const long = `diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1,${MAX_DIFF_LINES + 10} @@\n${Array.from({ length: MAX_DIFF_LINES + 10 }, (_, i) => `+line ${i}`).join('\n')}\n`;
+  const long = `diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1,${MAX_DIFF_LINES + 10} @@\n${Array.from({ length: MAX_DIFF_LINES + 10 }, (_, i) => `+line ${i};`).join('\n')}\n`;
   const r = renderDiff(long);
   assertInert(r);
   assert.match(r.textContent, /Show the other 11 lines/);
-  assert.ok(!r.textContent.includes(`line ${MAX_DIFF_LINES + 5}`));
+  assert.ok(!r.textContent.includes(`line ${MAX_DIFF_LINES + 5};`));
   const more = made.filter((e) => e.tagName === 'BUTTON' && /Show the other/.test(e.textContent)).at(-1);
   more.listeners.click[0]();
-  assert.ok(r.textContent.includes(`line ${MAX_DIFF_LINES + 5}`));
+  assert.ok(r.textContent.includes(`line ${MAX_DIFF_LINES + 5};`));
   assertInert(renderDiff('not a diff <script>'));
+});
+
+test('a patch of many files draws the later ones when they are opened', () => {
+  let p = '';
+  for (let i = 0; i < 200; i++) p += `diff --git a/f${i}.js b/f${i}.js\n--- a/f${i}.js\n+++ b/f${i}.js\n@@ -1,40 +1,40 @@\n${Array.from({ length: 40 }, (_, j) => `+row ${i}.${j}`).join('\n')}\n`;
+  const root = renderDiff(p);
+  assertInert(root);
+  const files = [];
+  walk(root, (n) => { if (n.tagName === 'DETAILS') files.push(n); });
+  assert.equal(files.length, 200);
+  const body = (d) => d.childNodes.find((c) => c.className.includes('diff-body'));
+  assert.ok('open' in files[0].attrs);
+  assert.ok(body(files[0]).childNodes.length > 0);
+  const last = files.at(-1);
+  assert.ok(!('open' in last.attrs), 'the last file starts closed');
+  assert.equal(body(last).childNodes.length, 0, 'and its lines are not drawn yet');
+  last.open = true;
+  last.listeners.toggle[0]();
+  assert.ok(body(last).textContent.includes('row 199.39'));
 });
 
 test('verdicts are read the way the harness reads them, and only plain words are coloured', () => {
   assert.equal(verdictLine('# Security\n\n## Verdict\nNo findings\n'), 'No findings');
   assert.equal(verdictLine('# Review\n\nVerdict: approve, with one suggestion\n'), 'approve, with one suggestion');
   assert.equal(verdictLine('# Review\n\n**Verdict:** ship with fixes'), 'ship with fixes');
-  assert.equal(kindOf('No findings'), 'good');
-  assert.equal(kindOf('ship with fixes'), 'warn');
-  assert.equal(kindOf("Don't ship: the approval can be skipped"), 'bad');
-  assert.equal(kindOf('See the notes below'), 'none');
+  // Each role's own words, and nothing else.
+  assert.equal(kindOf('review', 'Ship'), 'good');
+  assert.equal(kindOf('review', 'ship with fixes'), 'warn');
+  assert.equal(kindOf('review', "Don't ship: the approval can be skipped"), 'bad');
+  assert.equal(kindOf('review', '**Do not ship**'), 'bad');
+  assert.equal(kindOf('review', 'Don\u2019t ship'), 'bad');
+  assert.equal(kindOf('security', 'Safe'), 'good');
+  assert.equal(kindOf('security', 'safe with fixes'), 'warn');
+  assert.equal(kindOf('security', 'Unsafe: the ACL is open'), 'bad');
+  assert.equal(kindOf('slop', 'clean'), 'good');
+  assert.equal(kindOf('slop', 'slop found (0 must, 2 should)'), 'warn');
+  assert.equal(kindOf('slop', 'Slop found (1 must, 0 should)'), 'bad');
+  // Negated, or outside the vocabulary: neutral, never green.
+  for (const [id, line] of [['review', 'Not safe to ship'], ['review', 'Does not pass'], ['review', 'Not approved'], ['security', 'Not safe'],
+    ['security', '0 critical findings'], ['security', 'No findings'], ['slop', 'not clean'], ['review', 'See the notes below'], ['review', null]]) {
+    assert.equal(kindOf(id, line), 'none', `${id}: ${line}`);
+  }
   assert.deepEqual(qaResults('# QA\n\n## ATF\n- AC1 passed\n- AC2 failed: no approval\n- AC3 not run\n\n## Findings\n- AC9 passed'), { passed: 1, failed: 2, other: 0 });
   const pills = verdictPills({ gate: { passed: false, problems: 3 }, files: { 'gate.txt': {} } }, {
-    'qa.md': '## ATF\n- AC1 passed\n', 'review.md': 'Verdict: pass', 'security.md': '', 'slop.md': '## Verdict\nclean',
+    'qa.md': '## ATF\n- AC1 passed\n', 'review.md': 'Verdict: ship', 'security.md': '', 'slop.md': '## Verdict\nclean',
   });
   assert.deepEqual(pills.map((p) => [p.id, p.kind]), [['qa', 'good'], ['review', 'good'], ['security', 'none'], ['slop', 'good'], ['gate', 'bad']]);
   assert.equal(pills[2].text, 'no verdict in the file');

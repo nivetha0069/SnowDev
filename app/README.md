@@ -162,7 +162,8 @@ lane counts the agent events it has no summary for; "Show everything" has them.
 ### Reading the run's files
 
 Markdown files are shown formatted and `diff.patch` file by file, with a list to jump to each file, added and removed
-lines coloured, and long files cut at 1,500 lines until you ask for the rest. **Show the raw text** gives the file as
+lines coloured, and long files cut at 500 lines until you ask for the rest (in a large patch, files past the first
+500 lines start closed and are drawn when you open them). **Show the raw text** gives the file as
 it is. The text was written by agents, so it is only ever shown as text: the viewers (`renderer/markdown.js`) build
 elements from a fixed set of tags, never set `innerHTML`, and show a link as its words and its address rather than
 making it clickable. A test feeds them script tags, event handlers and `javascript:` links against a fake document
@@ -170,7 +171,9 @@ that refuses HTML strings.
 
 The Overview's pills say what each file states: QA from `qa.md`'s acceptance test results, the review, security and
 slop from their verdict lines (read the way the harness reads them for the pull request comment), and the proof check
-from the run. A verdict whose words aren't plainly good or bad is shown as written, neither green nor red. The line
+from the run. Only the verdicts each role is told to write are coloured (the review's ship, ship with fixes or
+don't ship; security's safe, safe with fixes or unsafe; slop's clean or slop found); anything else, a negated verdict
+included, is shown as written, neither green nor red. The line
 under them adds up the last run of each role (a rerun overwrites its usage file); only Claude Code gives a price, so
 when other agents ran it says the story cost more than the priced part.
 

@@ -257,7 +257,7 @@ function script(role, slug, title) {
       ]),
       files: {
         [join('pr', '.kiwi', 'runs', slug, 'review.md')]: `# Review: ${title}\n\n## Verdict\nShip with fixes\n\n## Findings\n\n### F1 (should) The approval stages have no names\n- Proof: the flow's two approval steps are both labelled "Approval" in the diff.\n`,
-        [join('pr', '.kiwi', 'runs', slug, 'security.md')]: `# Security: ${title}\n\n## Verdict\nNo findings\n\n## Fixes\n- None\n`,
+        [join('pr', '.kiwi', 'runs', slug, 'security.md')]: `# Security: ${title}\n\n## Verdict\nSafe\n\n## Fixes\n- None\n`,
         [join('pr', '.kiwi', 'runs', slug, 'slop.md')]: `# Slop: ${title}\n\n## Verdict\nClean\n\n## Findings\n- None\n`,
       },
     };

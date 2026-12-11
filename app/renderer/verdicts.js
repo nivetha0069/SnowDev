@@ -2,8 +2,8 @@
 // check from the run itself. No DOM here, so the tests read it directly.
 //
 // A verdict is read the way the harness reads it for the pull request comment (verdictLine in harness/src/runs.mjs):
-// a "Verdict" heading and the line under it, else a "Verdict: ..." line, else the first line of text. Words are only
-// sorted into good, warn and bad when they say so plainly; anything else is shown as written, neither green nor red.
+// a "Verdict" heading and the line under it, else a "Verdict: ..." line, else the first line of text. Only the exact
+// verdicts each role is told to write are coloured (VOCAB); anything else is shown as written, neither green nor red.
 
 /** The verdict line of a review file, or null. */
 export function verdictLine(text) {
@@ -14,16 +14,25 @@ export function verdictLine(text) {
   return line ? line.replace(/^[#>*\-\s]+/, '').replace(/^\**verdict\**\s*:\s*\**/i, '').replace(/\*+$/, '').trim() || null : null;
 }
 
-const BAD = /\b(fail(ed|s)?|don'?t ship|do not ship|block(ed|er|s|ing)?|reject(ed)?|critical|high[- ]risk|unsafe|not ready)\b/i;
-const WARN = /\b(with (one |two |some |minor )?(fixes|changes|suggestions?|notes?)|ship with|conditional(ly)?|minor|medium|low[- ]risk|warn(ing)?s?|needs? (work|changes)|suggestions?)\b/i;
-const GOOD = /\b(pass(ed|es)?|ship|approve[ds]?|clean|no (findings|issues|problems)|nothing found|ok|safe|ready)\b/i;
+// The verdicts the roles are told to write (plugins/kiwistack/agents): kiwi-reviewer "ship", "ship with fixes" or
+// "don't ship"; kiwi-security "safe", "safe with fixes" or "unsafe"; kiwi-slop-checker "clean" or "slop found (n must,
+// m should)". Only those are coloured, matched from the start of the line, so "Not safe to ship" or "does not pass"
+// stays neutral. The proof check also takes pass or fail in review.md, so those count there too.
+const VOCAB = {
+  review: [[/^(don'?t|do not) ship\b/, 'bad'], [/^ship with fixes\b/, 'warn'], [/^ship\b/, 'good'], [/^fail(ed|s)?\b/, 'bad'], [/^pass(ed|es)?\b/, 'good']],
+  security: [[/^unsafe\b/, 'bad'], [/^safe with fixes\b/, 'warn'], [/^safe\b/, 'good']],
+  slop: [[/^clean\b/, 'good'], [/^slop found\b/, 'slop']],
+};
 
-/** good, warn, bad or none, from a verdict line's own words. */
-export function kindOf(line) {
-  if (!line) return 'none';
-  if (BAD.test(line)) return 'bad';
-  if (WARN.test(line)) return 'warn';
-  if (GOOD.test(line)) return 'good';
+/** good, warn, bad or none for a verdict line of one file (review, security or slop), from its role's own words. */
+export function kindOf(id, line) {
+  const l = String(line ?? '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[`*_"]/g, '').trim();
+  for (const [re, kind] of VOCAB[id] || []) {
+    if (!re.test(l)) continue;
+    if (kind !== 'slop') return kind;
+    const must = Number((l.match(/\((\d+)\s*must/) || [])[1]);
+    return must > 0 ? 'bad' : 'warn';
+  }
   return 'none';
 }
 
@@ -57,7 +66,7 @@ export function verdictPills(run, texts) {
   for (const [id, label, file] of [['review', 'Review', 'review.md'], ['security', 'Security', 'security.md'], ['slop', 'Slop', 'slop.md']]) {
     if (texts[file] == null) continue;
     const line = verdictLine(texts[file]);
-    pills.push({ id, label, file, kind: kindOf(line), text: line ? short(line) : 'no verdict in the file' });
+    pills.push({ id, label, file, kind: kindOf(id, line), text: line ? short(line) : 'no verdict in the file' });
   }
   if (run?.gate) {
     pills.push({

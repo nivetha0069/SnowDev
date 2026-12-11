@@ -156,7 +156,8 @@ export function parseDiff(text) {
   return files;
 }
 
-export const MAX_DIFF_LINES = 1500; // per file, before "Show the rest"
+export const MAX_DIFF_LINES = 500; // per file, before "Show the rest"
+export const OPEN_DIFF_LINES = 500; // drawn up front; files after that open closed and draw when opened
 
 function diffRows(lines) {
   return lines.map((l) => h(`div.dl.${l.kind === 'add' ? 'add' : l.kind === 'del' ? 'del' : l.kind === 'note' ? 'note' : 'ctx'}`,
@@ -170,21 +171,32 @@ export function renderDiff(text) {
   if (!files.length) { out.append(h('p.muted.small', 'This patch has no file changes in it.'), h('pre', String(text ?? ''))); return out; }
   const adds = files.reduce((n, f) => n + f.adds, 0);
   const dels = files.reduce((n, f) => n + f.dels, 0);
+  // Files open with their lines drawn until OPEN_DIFF_LINES are on screen; after that a file starts closed and its
+  // lines are drawn the first time you open it, so a patch of hundreds of files doesn't stall the window.
+  let budget = OPEN_DIFF_LINES;
   const sections = files.map((f, i) => {
     const flat = f.hunks.flatMap((hk) => [{ kind: 'hunk', text: hk.head }, ...hk.lines]);
     const body = h('div.diff-body');
-    const show = (rows) => body.append(...rows.map((l) => (l.kind === 'hunk' ? h('div.dl.hunk', h('span.code', l.text)) : diffRows([l])[0])));
-    show(flat.slice(0, MAX_DIFF_LINES));
-    if (flat.length > MAX_DIFF_LINES) {
-      const more = h('button.link.small', { type: 'button' }, `Show the other ${(flat.length - MAX_DIFF_LINES).toLocaleString('en-GB')} lines`);
-      more.addEventListener('click', () => { more.remove(); show(flat.slice(MAX_DIFF_LINES)); });
-      body.append(more);
-    }
-    if (f.binary) body.append(h('p.muted.small', 'A binary file: its contents are not shown.'));
-    return h('details.diff-file', { open: true, 'data-index': String(i) },
+    const lines = Math.min(flat.length, MAX_DIFF_LINES);
+    const open = budget > 0;
+    budget -= lines;
+    const fill = () => {
+      const show = (rows) => body.append(...rows.map((l) => (l.kind === 'hunk' ? h('div.dl.hunk', h('span.code', l.text)) : diffRows([l])[0])));
+      show(flat.slice(0, MAX_DIFF_LINES));
+      if (flat.length > MAX_DIFF_LINES) {
+        const more = h('button.link.small', { type: 'button' }, `Show the other ${(flat.length - MAX_DIFF_LINES).toLocaleString('en-GB')} lines`);
+        more.addEventListener('click', () => { more.remove(); show(flat.slice(MAX_DIFF_LINES)); });
+        body.append(more);
+      }
+      if (f.binary) body.append(h('p.muted.small', 'A binary file: its contents are not shown.'));
+    };
+    const section = h('details.diff-file', { open: open ? true : null, 'data-index': String(i) },
       h('summary', h('span.mono', f.path), f.status ? h('span.diff-status', f.status) : null,
         h('span.diff-count', h('span.plus', `+${f.adds}`), ' ', h('span.minus', `−${f.dels}`))),
       body);
+    if (open) fill();
+    else section.addEventListener('toggle', () => { if (section.open && !body.childNodes.length) fill(); });
+    return section;
   });
   const jump = h('ol.diff-files', files.map((f, i) => h('li', h('button.link.small', {
     type: 'button',
