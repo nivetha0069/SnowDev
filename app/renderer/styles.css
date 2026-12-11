@@ -329,7 +329,7 @@ textarea[readonly] { color: var(--ink-2); }
 
 /* ---- one story ---------------------------------------------------------------------------------------------------- */
 
-.steps { list-style: none; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; margin: 4px 0 26px; padding: 0; }
+.steps { list-style: none; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin: 4px 0 26px; padding: 0; }
 .steps li { display: flex; flex-direction: column; gap: 8px; color: var(--ink-3); font-size: 12px; min-width: 0; }
 .steps li::before { content: ""; height: 6px; border-radius: 999px; background: var(--track); }
 .bubble { display: none; }

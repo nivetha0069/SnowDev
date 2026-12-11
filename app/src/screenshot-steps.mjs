@@ -26,4 +26,5 @@ export const SCREENSHOT_STEPS = [
   { name: '22-pull-request', action: 'pull-request' },
   { name: '23-proof-check', action: 'proof-check' },
   { name: '24-fix-rounds', action: 'fix-rounds' },
+  { name: '25-instance-check', action: 'instance-check' },
 ];

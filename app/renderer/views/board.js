@@ -26,6 +26,7 @@ export async function tabBoard(body, ctx) {
   for (const role of ROLES) {
     if (role === 'developer:test' && !state.info?.features?.installs) continue;
     if (role === 'verifier' && !state.info?.features?.verifier) continue;
+    if (role === 'instance-check' && !state.info?.features?.instanceCheck) continue;
     if (role === 'merge' && !state.info?.features?.steps) continue;
     // The fix rounds come after tester 2 has written qa.md on the merged branch.
     if (ROLE_INFO[role].fix && !(state.info?.features?.fixRounds && (run.files?.['qa.md']?.where === 'pr' || fixResults(run, role).length))) continue;
@@ -461,7 +462,11 @@ export function drawLane(board, lane) {
       r.tab ? h('button.btn.small', { type: 'button', onclick: () => go({ name: 'run', slug: board.slug, tab: r.tab }) }, r.button) : null,
       lane.refusal.code === 'ROUNDS_SPENT' && state.info?.features?.fixRounds ? allowRoundBox(board, lane) : null));
   }
-  if (s?.error && s.status === 'failed' && !setup) parts.push(msg('bad', 'The role stopped with an error', s.error.message));
+  if (s?.error && s.status === 'failed' && !setup) {
+    // An error the harness names (the instance check's PRODUCTION or INSTANCE_UNREACHABLE) gets its own title and advice.
+    const known = REFUSALS[s.error.code];
+    parts.push(msg('bad', known?.title || 'The role stopped with an error', known?.text || s.error.message));
+  }
   // The agent wasn't signed in (it answered 401): say so plainly.
   if (s?.authError && !live) {
     parts.push(msg('bad', `${agentName(ranOn)} isn't signed in in this sandbox`,

@@ -125,6 +125,13 @@ export const SCREENSHOT_ACTIONS = {
     await waitFor(() => laneEl('tester-2').querySelector('[data-refusal]') && laneEl('reviewer').querySelector('[data-refusal]'));
     $main.scrollTop = $main.scrollHeight;
   },
+  'instance-check': async () => {
+    await go({ name: 'run', slug: await findRun('Equipment for new starters'), tab: 'board' });
+    laneEl('instance-check').querySelector('[data-action="start"]').click();
+    await waitFor(() => /Finished/.test(laneEl('instance-check').querySelector('.chip').textContent), 60_000);
+    await go({ name: 'run', slug: await findRun('Equipment for new starters'), tab: 'brief' });
+    await waitFor(() => /Release family: Australia/.test(document.getElementById('brief-text')?.value || ''));
+  },
   'board-finished': async () => {
     await go({ name: 'run', slug: await findRun('Clearer label on the equipment form'), tab: 'board' });
     document.querySelector('.board').scrollIntoView({ block: 'start' });

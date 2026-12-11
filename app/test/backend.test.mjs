@@ -47,7 +47,7 @@ test('demo mode: setup check, fix, a new story, the brief, the roles, sign-off a
   // A refusal keeps its code across the boundary.
   const refused = await b.call('checkCrawlBrief', [seeded, { name: 'Sam', text: `${brief}\nOn ${DEMO_HOST}` }]);
   assert.equal(refused.code, 'PRIVATE_DETAIL');
-  assert.equal((await b.startRole(seeded, 'crawler')).code, 'BRIEF_NOT_CHECKED');
+  assert.equal((await b.startRole(seeded, 'crawler')).code, 'NO_INSTANCE_CHECK');
   assert.equal((await b.call('deleteEverything')).code, 'BAD_CALL');
 
   // A new story, end to end.
@@ -60,6 +60,18 @@ test('demo mode: setup check, fix, a new story, the brief, the roles, sign-off a
     assert.equal(started.ok, true, started.message);
     return until(() => ['finished', 'problems', 'failed', 'stopped'].includes(b.roleSessions(run.slug)[role]?.status) && b.roleSessions(run.slug)[role]);
   };
+  // The instance check goes first: the crawler waits for it, and it fills the brief, which then needs checking again.
+  assert.equal(b.features.instanceCheck, true);
+  assert.equal((await b.startRole(run.slug, 'crawler')).code, 'NO_INSTANCE_CHECK');
+  const instance = await roleDone('instance-check');
+  assert.equal(instance.status, 'finished', JSON.stringify(instance.error));
+  assert.equal((await b.call('readRun', [run.slug])).value.stage, 'instance-checked');
+  const filled = (await b.call('readRunFile', [run.slug, 'crawl-brief.md'])).value;
+  assert.match(filled, /^Release family: Australia \(patch 5\)$/m);
+  assert.match(filled, /^- Hardware Asset Management 12\.4\.0$/m);
+  assert.match(filled, /^Checked by:\s*$/m);
+  assert.equal((await b.startRole(run.slug, 'crawler')).code, 'BRIEF_NOT_CHECKED');
+  assert.equal((await b.call('checkCrawlBrief', [run.slug, { name: 'Sam' }])).ok, true);
   const crawler = await roleDone('crawler');
   assert.equal(crawler.status, 'finished', JSON.stringify(crawler.error));
   assert.ok(crawler.lines.some((l) => l.entries.some((e) => e.kind === 'feed' && /Reads a web page/.test(e.text))));

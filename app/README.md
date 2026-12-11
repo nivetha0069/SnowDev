@@ -53,11 +53,11 @@ The setup file isn't signed, so Windows SmartScreen may warn the first time; cho
 | Settings | Choose the folders and your name, pick light, dark or the same as Windows, turn Windows notifications on or off, and turn demo mode on or off. |
 | New story | Paste a story or open a TASK.md, give it a title, and choose whether to search the web first. |
 | New scope | Give Stott a whole scope document (a BRD, runbook or statement of work), or a file of user stories (`## S1 …` headings, each "As a …, I want …, so that …"), instead of one story: drop or open a .md or .txt file, or paste it. It is saved as scope.md. Web research is off unless you tick "Search the web first"; then the run opens on its Crawl brief, written from your document. You can also drop the file anywhere on the window, from any screen, or use "Start from a scope" on Stories. It needs an engine (harness) whose createRun takes a scope; an older one says so. |
-| Stories | Every story, with its step (1 to 8) and the ones waiting for you. Search by title, show All, Needs you, Running or Done, and hide a story from the list (remembered on this computer; it changes nothing in the story). |
+| Stories | Every story, with its step (1 to 9) and the ones waiting for you. Search by title, show All, Needs you, Running or Done, and hide a story from the list (remembered on this computer; it changes nothing in the story). |
 | Story: Overview | What comes next; one pill each for what QA, the review, security, slop and the proof check say; what the last run of each role used; the run's files with a viewer (Markdown formatted, `diff.patch` file by file, the raw text a click away); its branches, and the roles that have run. |
 | Story: Crawl brief | Read and edit the brief, then confirm "Checked, nothing private". If a private detail is left in it, the harness refuses and says which. |
 | Story: Criteria and sign-off | Read each criterion as Given / When / Then, with its Definition, Fact, Requirement and Reach (whether a rule applies platform-wide or to the app only), answer each open question in its own box (saved into acceptance.md under "Answered questions", which the developer and testers read), edit acceptance.md, and sign off. The answers and the text editor save one at a time, and sign-off waits for typed answers to be saved. |
-| Story: Roles | The roles (web research, requirements, developer, the developer's test round, two testers, the merge, the fix rounds, reviewer, verifier). Start and stop each one, follow its output as a readable feed or in full, and see why a role can't start yet. A role that finished but whose changes weren't saved says why. Steps 4 to 8 are here too: merge and build, install the merged build, record the pull request, run the proof check and post the review. |
+| Story: Roles | The roles (the instance check, web research, requirements, developer, the developer's test round, two testers, the merge, the fix rounds, reviewer, verifier). Start and stop each one, follow its output as a readable feed or in full, and see why a role can't start yet. A role that finished but whose changes weren't saved says why. Steps 4 to 8 are here too: merge and build, install the merged build, record the pull request, run the proof check and post the review. |
 
 ### Runs from a scope document
 
@@ -101,6 +101,19 @@ run folder: minutes, turns, tokens in and out, and the list price, or "no price"
 Gemini and Muse log no price, so their `cost_usd` is null). Gemini's thinking tokens and cache reads are counted
 apart, so the line names them. The developer's test round writes the developer's file, so only the
 developer's lane shows it. Harnesses that write no usage files show no usage line.
+
+### The instance check
+
+On harnesses that have it, a story with web research starts with the **Instance check** (Claude Code on Sonnet 5.5).
+The harness reads the instance first, reading only: its release, time zone and active ServiceNow products. The role
+picks the products this story needs and writes `instance.md`; the harness then puts the release and those products
+(name and version) into the crawl brief. The order is: instance check, then check the brief, then the crawler. The
+crawler refuses until `instance.md` exists, and because the instance check changes the brief, a brief you checked
+before it ran needs checking again (the crawl brief tab says so). The story's step is **Instance read** once
+`instance.md` is there, and the Overview lists `instance.md` and `instance.json` with the run's files. If the instance
+says `glide.installation.production=true`, the check reads nothing and its lane says it's a production instance; if it
+can't be reached, the lane says that. On an older harness the lane isn't shown and the crawl brief comes first, as
+before. In demo mode the instance facts are made up and no instance is read.
 
 When the crawler finishes without citing a single page (its result's `sourced` is 0), its lane says **Finished,
 nothing sourced** in mandarin, with what that means for requirements and a button to the setup check, which notes a
@@ -303,7 +316,7 @@ quits.
 npm run app:screenshots
 ```
 
-This starts in demo mode, walks through each screen, saves 24 PNGs (13 light, 5 dark, then the verifier's verdict, its sign-in, Settings' sign-ins, the pull request, the proof check and the fix rounds, in dark) to `app/screenshots/`, and
+This starts in demo mode, walks through each screen, saves 25 PNGs (13 light, 5 dark, then the verifier's verdict, its sign-in, Settings' sign-ins, the pull request, the proof check, the fix rounds and the crawl brief after the instance check, in dark) to `app/screenshots/`, and
 quits. It exits with an error if a screen fails or the page logs an error. If a screen fails, it also saves `failed-<name>.png`, which is
 git-ignored. To save the PNGs somewhere else, run `npm run app -- --screenshot <folder>`. A relative folder is
 resolved against the folder you ran the command from.

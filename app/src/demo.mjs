@@ -61,6 +61,34 @@ Signed off:
 // The run files below follow the shapes the proof check reads (plugins/kiwistack/scripts/check-run.mjs), so a demo
 // story can pass it: every requirement cites a page that was read and has a Confirm line, recon covers it and
 // decisions adopts it, and every finding has a Proof line.
+/** What the instance check "reads" in demo mode: no instance is touched (ctx.instanceFacts replaces the read). */
+export const DEMO_FACTS = {
+  release: { tag: 'glide-australia-02-11-2026__patch5', family: 'Australia', date: '02-11-2026', patch: 5 },
+  timezone: 'Europe/London',
+  products: [
+    { name: 'Service Catalog', scope: 'sn_sc', version: '28.1.0' },
+    { name: 'Employee Center', scope: 'sn_ex_sp', version: '6.0.2' },
+    { name: 'Hardware Asset Management', scope: 'sn_hamp', version: '12.4.0' },
+    { name: 'ITSM Workspace', scope: 'sn_itsm_workspace', version: '7.1.0' },
+    { name: 'Virtual Agent', scope: 'sn_va', version: '9.0.3' },
+  ],
+  notReadable: [],
+};
+const INSTANCE_MD = `# Instance check
+
+Release: Australia (patch 5), built 02-11-2026
+Time zone: Europe/London
+Products active: 5
+
+## Products for this story
+- Service Catalog 28.1.0: the request form and its approvals run on it
+- Hardware Asset Management 12.4.0: laptops are hardware assets with models and stock
+- Employee Center 6.0.2: where employees open and follow their requests
+
+## Not readable
+- nothing
+`;
+
 const REQUIREMENTS = (title) => `# Requirements: ${title}
 
 ## Problem
@@ -173,6 +201,17 @@ function script(role, slug, title) {
     { type: 'turn.completed', usage: { input_tokens: 61_000, cached_input_tokens: 40_000, output_tokens: 7_500 } },
   ];
   switch (role) {
+    case 'instance-check': return {
+      lines: [
+        { type: 'system', subtype: 'init', model: 'claude-sonnet-5-5', tools: ['Read', 'Grep', 'Write'] },
+        { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: 'instance.json' } }] } },
+        { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Grep', input: { pattern: 'Catalog|Asset|Employee', path: 'instance.json' } }] } },
+        { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Write', input: { file_path: 'instance.md' } }] } },
+        { type: 'assistant', message: { content: [{ type: 'text', text: 'Australia (patch 5); 3 products chosen.' }] } },
+        { type: 'result', subtype: 'success', duration_ms: 41_000, num_turns: 8, total_cost_usd: 0.13, usage: { input_tokens: 21_400, output_tokens: 1_210, cache_read_input_tokens: 30_100 } },
+      ],
+      files: { [join('roles', 'instance-check', 'instance.md')]: INSTANCE_MD },
+    };
     case 'crawler': return {
       lines: claude([
         ['Read', { file_path: '/work/roles/crawler/CLAUDE.md' }],
@@ -315,7 +354,7 @@ function fakeSbx({ settings, delay }) {
   /** Finds the run a sandbox belongs to, from its name. */
   function runOf(name) {
     const { worktrees } = settings();
-    const roles = ['tester-1', 'tester-2', 'crawler', 'requirements', 'developer', 'reviewer', 'verifier'];
+    const roles = ['instance-check', 'tester-1', 'tester-2', 'crawler', 'requirements', 'developer', 'reviewer', 'verifier'];
     for (const d of existsSync(worktrees) ? readdirSync(worktrees) : []) {
       for (const role of roles) {
         for (const agent of [undefined, 'claude', 'codex', 'agy', 'muse']) {
@@ -449,6 +488,8 @@ export async function createDemo({ delay = 450, seed = true, base } = {}) {
     env: { ...process.env, LOCALAPPDATA: join(base, 'no-local-app-data'), KIWISTACK_HOME: home },
     exec,
     resolveHost: async () => {},
+    // The instance check reads these instead of an instance.
+    instanceFacts: async () => DEMO_FACTS,
   });
   settings = await harness.saveSettings({ kiwiRoot: REPO_ROOT, appRepo, worktrees, signer: 'Alex Morgan' });
   // Keep the fake sbx's view of the settings current when the person changes them.
@@ -508,6 +549,8 @@ async function seedRuns(h, base) {
 
   // Furthest along: built, tests written, QA and review files present.
   const a = await h.createRun({ story: STORIES.laptops, title: 'Laptop refresh approvals' });
+  write(a.slug, 'story', 'instance.json', `${JSON.stringify(DEMO_FACTS, null, 2)}\n`);
+  write(a.slug, 'story', 'instance.md', INSTANCE_MD);
   await h.checkCrawlBrief(a.slug, { name: 'Alex Morgan' });
   write(a.slug, 'story', 'requirements.md', REQUIREMENTS('Laptop refresh approvals'));
   write(a.slug, 'story', 'recon.md', RECON('Laptop refresh approvals'));
@@ -522,7 +565,7 @@ async function seedRuns(h, base) {
   if (!merges) write(a.slug, 'dev', 'qa.md', qa);
   await commitRunFolder(h.ctx, a.slug, 'dev', 'Demo: build and QA');
   await commitRunFolder(h.ctx, a.slug, 'acceptance', 'Demo: tests');
-  finished(a.slug, ['crawler', 'requirements', 'developer', 'tester-1']);
+  finished(a.slug, ['instance-check', 'crawler', 'requirements', 'developer', 'tester-1']);
   if (merges) {
     // A harness with the merge step: merged, proved by tester-2, a pull request recorded, and the verifier's report.
     await h.mergeRun(a.slug, { onLog: () => {} });
@@ -552,10 +595,12 @@ async function seedRuns(h, base) {
 
   // Waiting for sign-off, with open questions.
   const b = await h.createRun({ story: STORIES.leave, title: 'Leave balance on the employee portal' });
+  write(b.slug, 'story', 'instance.json', `${JSON.stringify(DEMO_FACTS, null, 2)}\n`);
+  write(b.slug, 'story', 'instance.md', INSTANCE_MD);
   await h.checkCrawlBrief(b.slug, { name: 'Alex Morgan' });
   write(b.slug, 'story', 'requirements.md', REQUIREMENTS('Leave balance on the employee portal'));
   await h.saveAcceptance(b.slug, SAMPLE_ACCEPTANCE('Leave balance on the employee portal'));
-  finished(b.slug, ['crawler', 'requirements']);
+  finished(b.slug, ['instance-check', 'crawler', 'requirements']);
 
   // Crawl skipped.
   await h.createRun({ story: STORIES.label, title: 'Clearer label on the equipment form', crawl: false });

@@ -175,9 +175,15 @@ export function nextStep(ctx) {
   const to = (tab, label) => h('button.btn.primary', { type: 'button', onclick: () => go({ name: 'run', slug: run.slug, tab }) }, label);
   switch (run.stage) {
     case 'new':
+      // The instance check comes first: it writes the release and products into the brief, which then needs checking.
+      if (run.crawl && state.info?.features?.instanceCheck) return ['Run the instance check', 'It reads the instance\'s release and installed ServiceNow products, reading only, and puts the ones this story needs in the crawl brief. Then you check the brief and start the crawler.', to('board', 'Open Roles')];
       if (run.crawl && !briefIsChecked(brief)) return ['Check the crawl brief', 'The crawler sees only this short brief, so make sure nothing private is in it, then tick it off.', to('brief', 'Open the crawl brief')];
       if (run.crawl) return ['Start the web research', 'The brief is checked. Start the crawler on the Roles tab.', to('board', 'Open Roles')];
       return ['Start the requirements role', 'Web research is off for this story, so the requirements role goes first. It reads the instance and writes the acceptance criteria.', to('board', 'Open Roles')];
+    case 'instance-checked':
+      if (run.crawl && !briefIsChecked(brief)) return ['Check the crawl brief', 'The instance check added the release and the products this story needs. The crawler sees only this brief, so make sure nothing private is in it, then tick it off.', to('brief', 'Open the crawl brief')];
+      if (run.crawl) return ['Start the web research', 'The brief is checked. Start the crawler on the Roles tab.', to('board', 'Open Roles')];
+      return ['Start the requirements role', 'Web research is off for this story, so the requirements role goes next. It reads the instance and writes the acceptance criteria.', to('board', 'Open Roles')];
     case 'crawled': return ['Start the requirements role', 'The web research is done. The requirements role reads it with the instance and writes the acceptance criteria.', to('board', 'Open Roles')];
     case 'criteria': return ['Read the criteria and sign off', 'Answer the open questions, change what is wrong, then sign off. Nothing is built before that.', to('criteria', 'Open the criteria')];
     case 'signed-off': return ['Start the developer and the tester', 'They work at the same time on separate branches. The tester writes tests from the criteria without seeing the build.', to('board', 'Open Roles')];
@@ -347,7 +353,7 @@ export function notInStory(text) {
 }
 
 export function order(name) {
-  const flow = ['scope.md', 'stories.md', 'TASK.md', 'goal.md', 'crawl-brief.md', 'requirements.md', 'recon.md', 'domain.md', 'decisions.md', 'acceptance.md', 'build.md', 'tests.md', 'qa.md', 'review.md', 'security.md', 'slop.md', 'verify.md', 'fixes.md', 'gate.txt'];
+  const flow = ['scope.md', 'stories.md', 'TASK.md', 'goal.md', 'instance.md', 'instance.json', 'crawl-brief.md', 'requirements.md', 'recon.md', 'domain.md', 'decisions.md', 'acceptance.md', 'build.md', 'tests.md', 'qa.md', 'review.md', 'security.md', 'slop.md', 'verify.md', 'fixes.md', 'gate.txt'];
   const i = flow.indexOf(name);
   return i < 0 ? flow.length : i;
 }

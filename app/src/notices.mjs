@@ -2,7 +2,7 @@
 // notification from main.mjs. No Electron here, so the tests can read it.
 
 export const LANE_NAMES = {
-  crawler: 'The crawler', requirements: 'The requirements role', developer: 'The developer', 'developer:test': "The developer's test round",
+  'instance-check': 'The instance check', crawler: 'The crawler', requirements: 'The requirements role', developer: 'The developer', 'developer:test': "The developer's test round",
   'developer:fix': "The developer's fix round", 'tester-1': 'Tester 1', 'tester-1:fix': "Tester 1's fix round", merge: 'The merge',
   'tester-2': 'Tester 2', reviewer: 'The reviewer', verifier: 'The verifier',
 };

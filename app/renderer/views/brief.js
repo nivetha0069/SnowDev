@@ -20,6 +20,12 @@ export async function tabBrief(body, ctx) {
     ? msg('good', `Checked by ${checked[1]} on ${checked[2]}`, 'The crawler can start. If you change the brief, check it again.')
     : msg('note', 'Not checked yet', 'The crawler won\'t start until a person has read this brief and confirmed there is nothing private in it.'));
   if (state.briefMessage?.slug === run.slug) { status.append(state.briefMessage.el); state.briefMessage = null; }
+  // The instance check writes the release and products into this brief and clears a check, so it goes first.
+  const noInstance = state.info?.features?.instanceCheck && !run.files?.['instance.md']
+    ? msg('note', 'Run the instance check first', 'It adds the instance\'s release and the ServiceNow products this story needs to this brief. ' +
+      (checked ? 'That changes the brief, so your check will be cleared and you check it again.' : 'Check the brief after it has run.'),
+      h('div.btn-row', h('button.btn', { type: 'button', onclick: () => go({ name: 'run', slug: run.slug, tab: 'board' }) }, 'Open Roles')))
+    : null;
   const fromScope = run.scope && !checked ? msg('note', 'This brief comes from your uploaded document',
     `It was written from ${run.scope.name || 'scope.md'}, so it may still name the client, people, places or record values. Take every name, client detail and record value out before you confirm.`) : null;
 
@@ -49,7 +55,7 @@ export async function tabBrief(body, ctx) {
     }
   }, { id: 'brief-confirm' });
 
-  body.append(status, fromScope, h('div.grid-2',
+  body.append(...[status, noInstance, fromScope].filter(Boolean), h('div.grid-2',
     h('div.card',
       h('h2', 'The brief'),
       h('p.muted.small', 'This file is all the crawler sees. Stott has already taken out the instance address, the app scope, email addresses and record IDs it could recognise.'),

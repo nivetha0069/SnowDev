@@ -17,7 +17,7 @@ const { createHarness } = harnessIndex;
  * The fix rounds are startRole(slug, 'developer' | 'tester-1', { round: 'fix' }). 'merge' isn't a role: it is the
  * harness's mergeRun on this computer, run as a lane so its log streams like a role's.
  */
-export const ROLES = ['crawler', 'requirements', 'developer', 'developer:test', 'tester-1', 'merge', 'tester-2', 'developer:fix', 'tester-1:fix', 'reviewer', 'verifier'];
+export const ROLES = ['instance-check', 'crawler', 'requirements', 'developer', 'developer:test', 'tester-1', 'merge', 'tester-2', 'developer:fix', 'tester-1:fix', 'reviewer', 'verifier'];
 const LANES = {
   'developer:test': { role: 'developer', round: 'test' },
   'developer:fix': { role: 'developer', round: 'fix' },
@@ -30,7 +30,7 @@ const LANES = {
  * tester-1 and tester-2 share the kiwi-sn-tester registration.
  */
 const USES = {
-  crawler: ['story'], requirements: ['story'],
+  'instance-check': ['story'], crawler: ['story'], requirements: ['story'],
   developer: ['dev'], 'developer:test': ['dev'], 'developer:fix': ['dev'],
   'tester-1': ['acceptance', 'tester'], 'tester-1:fix': ['acceptance', 'tester'],
   merge: ['dev', 'acceptance', 'pr'],
@@ -111,9 +111,16 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
     steps: ['mergeRun', 'recordPr', 'runGate'].every((f) => typeof harness[f] === 'function'),
     postReview: typeof harness.postReview === 'function',
     fixRounds: typeof harness.allowRound === 'function',
+    // The instance check (the instance's release and products, before the crawler): harnesses whose roleAgents
+    // lists it. An older one would refuse it as an unknown role, and its crawler doesn't wait for it.
+    instanceCheck: false,
   };
   if (features.agents) {
-    try { features.verifier = Boolean((await harness.roleAgents())?.roles?.verifier); } catch { /* no settings yet: leave it off */ }
+    try {
+      const roles = (await harness.roleAgents())?.roles || {};
+      features.verifier = Boolean(roles.verifier);
+      features.instanceCheck = Boolean(roles['instance-check']);
+    } catch { /* no settings yet: leave them off */ }
   }
 
   const snapshot = (s) => ({ slug: s.slug, role: s.role, agent: s.agent, status: s.status, started: s.started, ended: s.ended, result: s.result, error: s.error, authError: s.authError, lines: s.lines });
@@ -133,6 +140,7 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
     if (lane.round === 'fix' && !features.fixRounds) return notInHarness('fix round');
     if (role === 'merge' && !features.steps) return notInHarness('merge step');
     if (role === 'verifier' && !features.verifier) return notInHarness('verifier');
+    if (role === 'instance-check' && !features.instanceCheck) return notInHarness('instance check');
     const agent = opts?.agent ? String(opts.agent) : null;
     // An older startRole ignores { agent } and would quietly run the default instead.
     if (agent && !features.agents) return notInHarness('agent switch');

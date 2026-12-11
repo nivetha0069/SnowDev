@@ -5,6 +5,7 @@ import { title } from './dom.js';
 // styles.css, so they change with light and dark.
 export const STAGES = [
   { id: 'new', label: 'New', colour: 'var(--st-1)', ink: 'var(--on)' },
+  { id: 'instance-checked', label: 'Instance read', colour: 'var(--st-1)', ink: 'var(--on)' },
   { id: 'crawled', label: 'Researched', colour: 'var(--st-1)', ink: 'var(--on)' },
   { id: 'criteria', label: 'Criteria', colour: 'var(--pop)', ink: 'var(--pop-ink)' },
   { id: 'signed-off', label: 'Signed off', colour: 'var(--st-2)', ink: 'var(--on)' },
@@ -18,6 +19,7 @@ export const stageIndex = (stage) => (stage === 'gated' ? STAGES.length - 1 : ST
 export const stageLabel = (stage) => (stage === 'gated' ? 'Proof check failed' : STAGES.find((s) => s.id === stage)?.label || stage);
 
 export const ROLE_INFO = {
+  'instance-check': { name: 'Instance check', mark: 'IC', agent: 'Claude Code', model: 'Sonnet 5.5', purpose: 'Reads the instance\'s release and installed ServiceNow products (reads only), picks the ones this story needs, and puts them in the crawl brief.' },
   crawler: { name: 'Web research', mark: 'WR', agent: 'Claude Code', purpose: 'Reads the pages in the crawl brief and related rules, and writes requirements with their sources.' },
   requirements: { name: 'Requirements', mark: 'RQ', agent: 'Claude Code', purpose: 'Reads the instance, settles each requirement, and writes the acceptance criteria.' },
   developer: { name: 'Developer', mark: 'DV', agent: 'Claude Code', purpose: 'Builds the story on its own branch, to the signed-off criteria.' },
@@ -46,7 +48,7 @@ export const harnessRole = (lane) => String(lane).split(':')[0];
 /** The roles that check the build, and so should run on another agent than the developer. */
 export const CHECKERS = ['tester-1', 'tester-2', 'reviewer', 'verifier'];
 /** Each role's default agent, for a harness that doesn't say (roleAgents gives the real ones). */
-export const USUAL_AGENT = { crawler: 'claude', requirements: 'claude', developer: 'claude', 'tester-1': 'codex', 'tester-2': 'codex', reviewer: 'codex', verifier: 'agy' };
+export const USUAL_AGENT = { 'instance-check': 'claude', crawler: 'claude', requirements: 'claude', developer: 'claude', 'tester-1': 'codex', 'tester-2': 'codex', reviewer: 'codex', verifier: 'agy' };
 
 /**
  * One agent in a picker: the harness's label for it (roleAgents().about), "(default)" for the role's own, and "not run
@@ -85,6 +87,9 @@ export const STATUS = {
 
 /** What a refusal means and where to go about it. */
 export const REFUSALS = {
+  NO_INSTANCE_CHECK: { title: 'Run the instance check first', text: 'The crawler waits for the instance check: it puts the instance\'s release and installed products in the crawl brief, so the crawler reads the docs for the right release.' },
+  PRODUCTION: { title: 'This is a production instance', text: 'The instance says glide.installation.production=true, so the instance check reads nothing from it. Stott only works against a development instance: point the settings at one, or set the property to false on a development instance, then start the instance check again.' },
+  INSTANCE_UNREACHABLE: { title: 'The instance could not be reached' },
   BRIEF_NOT_CHECKED: { title: 'The crawl brief needs checking first', tab: 'brief', button: 'Open the crawl brief' },
   NOT_SIGNED_OFF: { title: 'Waiting for the sign-off', tab: 'criteria', button: 'Open the criteria' },
   NO_FILE: { title: 'An earlier step has not run yet' },
