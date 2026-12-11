@@ -58,9 +58,52 @@ export async function viewStories(page) {
       h('div.run-meta', when(r.created)));
     b.style.setProperty('--stage-color', si.colour);
     b.style.setProperty('--stage-ink', si.ink);
-    return h('li', b);
+    const hidden = hiddenStories().has(r.slug);
+    const hide = h('button.link.small.hide-run', {
+      type: 'button', 'data-hide': r.slug, 'aria-label': `${hidden ? 'Show' : 'Hide'} ${r.title}`,
+      onclick: () => { setHidden(r.slug, !hidden); draw(); },
+    }, hidden ? 'Show' : 'Hide');
+    return h('li', b, hide);
   };
-  page.append(h('ul.runs', runs.map(row)));
+
+  // Search, a filter, and stories you have hidden: the list stays usable as stories pile up.
+  const f = state.storiesFilter ||= { text: '', show: 'all', hidden: false };
+  const running = (slug) => [...state.running].some(([k, v]) => k.startsWith(`${slug}/`) && ['starting', 'running', 'stopping'].includes(v));
+  const FILTERS = [['all', 'All'], ['you', 'Needs you'], ['running', 'Running'], ['done', 'Done']];
+  const test = { all: () => true, you: (r) => r.stage === 'criteria', running: (r) => running(r.slug), done: (r) => r.stage === 'done' };
+  const search = h('input', { type: 'search', id: 'story-search', value: f.text, placeholder: 'Search by title', 'aria-label': 'Search the stories by title' });
+  const filters = h('div.filters', { role: 'group', 'aria-label': 'Show' });
+  const list = h('ul.runs');
+  const foot = h('p.muted.small.runs-foot');
+  function draw() {
+    const words = f.text.trim().toLowerCase();
+    const gone = hiddenStories();
+    const match = (r) => test[f.show](r) && (!words || `${r.title} ${r.slug}`.toLowerCase().includes(words));
+    const shown = runs.filter((r) => match(r) && (f.hidden || !gone.has(r.slug)));
+    const hiddenHere = runs.filter((r) => match(r) && gone.has(r.slug)).length;
+    filters.replaceChildren(...FILTERS.map(([id, label]) => h('button.filter', {
+      type: 'button', 'aria-pressed': f.show === id ? 'true' : 'false', 'data-filter': id,
+      onclick: () => { f.show = id; draw(); },
+    }, label, h('span.count', String(runs.filter((r) => test[id](r) && !gone.has(r.slug)).length)))));
+    list.replaceChildren(...shown.map(row));
+    if (!shown.length) list.append(h('li.none', words ? `No story matches "${f.text.trim()}".` : 'No stories here.'));
+    foot.replaceChildren(hiddenHere || (f.hidden && gone.size) ? h('button.link.small', { type: 'button', id: 'toggle-hidden', onclick: () => { f.hidden = !f.hidden; draw(); } },
+      f.hidden ? 'Leave the hidden stories out' : `Show the ${hiddenHere} hidden ${hiddenHere === 1 ? 'story' : 'stories'}`) : '');
+  }
+  search.addEventListener('input', () => { f.text = search.value; draw(); });
+  page.append(h('div.runs-tools', search, filters), list, foot);
+  draw();
+}
+
+/** Stories hidden from the list, kept on this computer (localStorage). Hiding changes nothing in the story. */
+const HIDDEN_KEY = 'stott.hiddenStories';
+function hiddenStories() {
+  try { return new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) || '[]').filter((x) => typeof x === 'string')); } catch { return new Set(); }
+}
+function setHidden(slug, on) {
+  const s = hiddenStories();
+  if (on) s.add(slug); else s.delete(slug);
+  try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...s])); } catch { /* storage full or off: the list just won't remember */ }
 }
 
 export const briefIsChecked = (text) => /^Checked by:[ \t]*\S[^\n]*\d{4}-\d{2}-\d{2}/m.test(text || '');
@@ -94,11 +137,22 @@ export async function viewRun(page, route) {
     ['board', 'Roles'],
   ];
   const tab = route.tab || 'overview';
-  page.append(h('div.tabs', { role: 'tablist' }, tabs.map(([id, label, dot]) => h('button', {
-    type: 'button', role: 'tab', 'aria-selected': id === tab ? 'true' : 'false', 'data-tab': id,
+  // A tab list as WAI-ARIA describes it: one tab stop, the arrow keys, Home and End move between the tabs.
+  const ids = tabs.map(([id]) => id);
+  const tablist = h('div.tabs', { role: 'tablist', 'aria-label': 'This story' }, tabs.map(([id, label, dot]) => h('button', {
+    type: 'button', role: 'tab', id: `tab-${id}`, 'aria-selected': id === tab ? 'true' : 'false', 'aria-controls': 'tab-panel',
+    tabindex: id === tab ? '0' : '-1', 'data-tab': id,
     onclick: () => go({ name: 'run', slug: run.slug, tab: id }),
-  }, label, dot ? h('span.dot', { title: 'Needs you' }) : null))));
-  const body = h('div');
+  }, label, dot ? h('span.dot', { title: 'Needs you' }) : null)));
+  tablist.addEventListener('keydown', (e) => {
+    const i = ids.indexOf(tab);
+    const next = { ArrowRight: ids[(i + 1) % ids.length], ArrowLeft: ids[(i - 1 + ids.length) % ids.length], Home: ids[0], End: ids.at(-1) }[e.key];
+    if (!next) return;
+    e.preventDefault();
+    go({ name: 'run', slug: run.slug, tab: next });
+  });
+  page.append(tablist);
+  const body = h('div', { role: 'tabpanel', id: 'tab-panel', 'aria-labelledby': `tab-${tab}` });
   page.append(body);
   await ({ overview: tabOverview, brief: tabBrief, criteria: tabCriteria, board: tabBoard }[tab] || tabOverview)(body, ctx, route);
 }

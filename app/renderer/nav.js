@@ -45,7 +45,26 @@ export async function render() {
   } catch (e) {
     if (id === state.renderId) page.replaceChildren(msg('bad', 'Something went wrong', e.message));
   }
-  if (id === state.renderId) navItems();
+  if (id === state.renderId) {
+    navItems();
+    moveFocus(state.route);
+  }
+}
+
+/**
+ * Where focus goes after a screen is drawn: to its heading when you moved to another screen, to the selected tab when
+ * you changed tab, and nowhere on a redraw of the same screen (it would pull focus out of a field you're typing in).
+ */
+function moveFocus(route) {
+  const was = state.shownRoute;
+  state.shownRoute = { name: route.name, slug: route.slug, tab: route.tab || null };
+  if (state.info?.screenshot) return;
+  if (!was || was.name !== route.name || was.slug !== route.slug) {
+    const h1 = $main.querySelector('h1');
+    if (h1) { h1.setAttribute('tabindex', '-1'); h1.focus({ preventScroll: true }); }
+  } else if ((was.tab || null) !== (route.tab || null)) {
+    $main.querySelector('.tabs [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+  }
 }
 
 export async function refreshRunCount() {

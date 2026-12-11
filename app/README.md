@@ -53,10 +53,10 @@ The setup file isn't signed, so Windows SmartScreen may warn the first time; cho
 | Settings | Choose the folders and your name, pick light, dark or the same as Windows, turn Windows notifications on or off, and turn demo mode on or off. |
 | New story | Paste a story or open a TASK.md, give it a title, and choose whether to search the web first. |
 | New scope | Give Stott a whole scope document (a BRD, runbook or statement of work), or a file of user stories (`## S1 …` headings, each "As a …, I want …, so that …"), instead of one story: drop or open a .md or .txt file, or paste it. It is saved as scope.md. Web research is off unless you tick "Search the web first"; then the run opens on its Crawl brief, written from your document. You can also drop the file anywhere on the window, from any screen, or use "Start from a scope" on Stories. It needs an engine (harness) whose createRun takes a scope; an older one says so. |
-| Stories | Every story, with its step (1 to 8) and the ones waiting for you. |
+| Stories | Every story, with its step (1 to 8) and the ones waiting for you. Search by title, show All, Needs you, Running or Done, and hide a story from the list (remembered on this computer; it changes nothing in the story). |
 | Story: Overview | What comes next; one pill each for what QA, the review, security, slop and the proof check say; what the last run of each role used; the run's files with a viewer (Markdown formatted, `diff.patch` file by file, the raw text a click away); its branches, and the roles that have run. |
 | Story: Crawl brief | Read and edit the brief, then confirm "Checked, nothing private". If a private detail is left in it, the harness refuses and says which. |
-| Story: Criteria and sign-off | Read each criterion as Given / When / Then, with its Definition, Fact, Requirement and Reach (whether a rule applies platform-wide or to the app only), answer the open questions, edit acceptance.md, and sign off. |
+| Story: Criteria and sign-off | Read each criterion as Given / When / Then, with its Definition, Fact, Requirement and Reach (whether a rule applies platform-wide or to the app only), answer each open question in its own box (saved into acceptance.md under "Answered questions", which the developer and testers read), edit acceptance.md, and sign off. The answers and the text editor save one at a time, and sign-off waits for typed answers to be saved. |
 | Story: Roles | The roles (web research, requirements, developer, the developer's test round, two testers, the merge, the fix rounds, reviewer, verifier). Start and stop each one, follow its output as a readable feed or in full, and see why a role can't start yet. A role that finished but whose changes weren't saved says why. Steps 4 to 8 are here too: merge and build, install the merged build, record the pull request, run the proof check and post the review. |
 
 ### Runs from a scope document
@@ -173,6 +173,12 @@ slop from their verdict lines (read the way the harness reads them for the pull 
 from the run. A verdict whose words aren't plainly good or bad is shown as written, neither green nor red. The line
 under them adds up the last run of each role (a rerun overwrites its usage file); only Claude Code gives a price, so
 when other agents ran it says the story cost more than the priced part.
+
+### Keyboard
+
+A story's tabs are one tab stop: the arrow keys, Home and End move between them. Moving to another screen puts focus
+on its heading, so a screen reader reads where you are; changing tab keeps it on the tab; a screen that redraws
+itself (a role finishing, say) leaves focus where it was. Notes in the corner are read out politely (`aria-live`).
 
 ### Notifications
 

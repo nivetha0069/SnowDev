@@ -4,6 +4,7 @@ import { actionButton, h, msg, toast } from '../dom.js';
 import { go } from '../nav.js';
 import { state } from '../state.js';
 import { notInStory } from './run.js';
+import { answerQuestions, answeredQuestions } from '../answers.js';
 
 export async function tabCriteria(body, ctx) {
   const { run } = ctx;
@@ -22,10 +23,40 @@ export async function tabCriteria(body, ctx) {
     ? msg('good', `Signed off by ${signed.name} on ${signed.date}`, 'The criteria are fixed. The developer and the tester work from exactly this text.')
     : msg('info', 'Not signed off yet', 'Read every criterion. Nothing gets built until someone signs off, and after that the criteria can\'t change.'));
 
+  // Each open question with a box for its answer; saving moves it under "Answered questions" (answers.js).
+  const answers = new Map();
+  let answersTyped = false;
+  const answerStatus = h('div');
+  const saveAnswers = actionButton('Save the answers', 'Saving…', 'primary', async () => {
+    answerStatus.replaceChildren();
+    try {
+      await api.saveAcceptance(run.slug, answerQuestions(acc.text, answers));
+      toast('Answers saved into acceptance.md.');
+      await go({ name: 'run', slug: run.slug, tab: 'criteria' });
+    } catch (e) { answerStatus.replaceChildren(msg('bad', 'Not saved', e.message)); }
+  }, { disabled: true, id: 'save-answers' });
+  const answersWhy = h('span.muted.small');
   if (acc.openQuestions.length) {
+    const items = acc.openQuestions.map((q, i) => {
+      if (signed) return h('li', q);
+      const box = h('textarea', { rows: 2, id: `answer-${i + 1}`, 'aria-label': `Your answer to: ${q}`, placeholder: 'Your answer' });
+      box.addEventListener('input', () => {
+        answers.set(q, box.value);
+        answersTyped = [...answers.values()].some((v) => v.trim());
+        updateSign();
+      });
+      return h('li.question', h('label', { for: `answer-${i + 1}` }, q), box);
+    });
     body.append(h('div.msg.note', { id: 'open-questions' }, h('h3', `${acc.openQuestions.length} open ${acc.openQuestions.length === 1 ? 'question' : 'questions'}`),
-      h('p', signed ? 'These were still open at sign-off.' : 'Answer these before you sign off: write the answer into the criteria and remove the question.'),
-      h('ul.questions', acc.openQuestions.map((q) => h('li', q)))));
+      h('p', signed ? 'These were still open at sign-off.' : 'Answer these before you sign off. Each answer is saved into acceptance.md under "Answered questions", where the developer and the testers read it. If an answer changes a criterion, change the criterion too, in the text below.'),
+      h('ol.questions', items),
+      signed ? null : h('div.btn-row', saveAnswers, answersWhy), answerStatus));
+  }
+
+  const answered = answeredQuestions(acc.text);
+  if (answered.length) {
+    body.append(h('div.card.answered', { id: 'answered-questions' }, h('h3', `${answered.length} answered ${answered.length === 1 ? 'question' : 'questions'}`),
+      h('dl.kv', answered.map((x) => [h('dt', x.question), h('dd', x.answer || '—')]))));
   }
 
   const left = notInStory(acc.text);
@@ -61,7 +92,7 @@ export async function tabCriteria(body, ctx) {
       await go({ name: 'run', slug: run.slug, tab: 'criteria' });
     } catch (e) { editStatus.replaceChildren(msg('bad', 'Not saved', e.message)); }
   }, { disabled: true });
-  editor.addEventListener('input', () => { dirty = editor.value !== acc.text; saveBtn.disabled = !dirty; updateSign(); });
+  editor.addEventListener('input', () => { dirty = editor.value !== acc.text; updateSign(); });
   body.append(h('div.card', h('details.edit', h('summary', signed ? 'Read the text of acceptance.md' : 'Edit the text of acceptance.md'),
     h('p.muted.small', signed ? 'Signed off, so it can no longer change. To change the criteria, start a new story.' : 'Each criterion is a "### AC1 Title" heading with "- Given:", "- When:" and "- Then:" lines. Leave the "Signed off:" line as it is: the button below fills it in.'),
     editor, signed ? null : h('div.btn-row', saveBtn), editStatus)));
@@ -76,7 +107,12 @@ export async function tabCriteria(body, ctx) {
     const reason = signed ? `Already signed off by ${signed.name}.`
       : !acc.criteria.length ? 'There are no criteria to sign off.'
         : dirty ? 'Save your changes to the text first.'
-          : !name.value.trim() ? 'Type your name to sign off.' : '';
+          : answersTyped ? 'Save your answers first.'
+            : !name.value.trim() ? 'Type your name to sign off.' : '';
+    // One save at a time: the answers and the text editor both write acceptance.md.
+    saveBtn.disabled = !dirty || answersTyped;
+    saveAnswers.disabled = !answersTyped || dirty;
+    answersWhy.textContent = answersTyped && dirty ? 'Save or undo your changes to the text first.' : '';
     signBtn.disabled = Boolean(reason);
     why.textContent = reason || `${acc.criteria.length} ${acc.criteria.length === 1 ? 'criterion' : 'criteria'}${acc.openQuestions.length ? `, ${acc.openQuestions.length} open ${acc.openQuestions.length === 1 ? 'question' : 'questions'}` : ''}${left?.length ? `, ${left.length} not in this story` : ''}.`;
     if (reason) confirmRow.hidden = true;

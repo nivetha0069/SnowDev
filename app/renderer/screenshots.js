@@ -28,7 +28,7 @@ export const SCREENSHOT_ACTIONS = {
   'stories-dark': () => go({ name: 'stories' }),
   'run-overview-dark': async () => {
     await go({ name: 'run', slug: await findRun('Laptop refresh approvals'), tab: 'overview', file: 'acceptance.md' });
-    await waitFor(() => { const pre = document.querySelector('.viewer pre'); return pre && pre.textContent !== 'Loading…'; });
+    await waitFor(() => document.querySelector('.viewer .viewer-body') || [...document.querySelectorAll('.viewer pre')].some((p) => p.textContent !== 'Loading…'));
   },
   'sign-off-dark': async () => go({ name: 'run', slug: await findRun('Leave balance on the employee portal'), tab: 'criteria' }),
   // The verifier's verdict on the furthest story, then its first start in a new sandbox: not signed in yet.
@@ -94,7 +94,7 @@ export const SCREENSHOT_ACTIONS = {
   stories: () => go({ name: 'stories' }),
   'run-overview': async () => {
     await go({ name: 'run', slug: await findRun('Laptop refresh approvals'), tab: 'overview', file: 'acceptance.md' });
-    await waitFor(() => { const pre = document.querySelector('.viewer pre'); return pre && pre.textContent !== 'Loading…'; });
+    await waitFor(() => document.querySelector('.viewer .viewer-body') || [...document.querySelectorAll('.viewer pre')].some((p) => p.textContent !== 'Loading…'));
   },
   'crawl-brief': async () => go({ name: 'run', slug: await findRun('Equipment for new starters'), tab: 'brief' }),
   'crawl-brief-refused': async (step) => {
