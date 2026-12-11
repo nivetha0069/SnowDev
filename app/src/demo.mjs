@@ -9,6 +9,7 @@ import { createHarness } from '../../harness/index.mjs';
 import { REPO_ROOT, realExec } from '../../harness/src/base.mjs';
 import { sandboxName } from '../../harness/src/roles.mjs';
 import { commitRunFolder, runPaths, updateMeta } from '../../harness/src/runs.mjs';
+import { createRoleLogs } from './role-logs.mjs';
 
 export const DEMO_HOST = 'dev000000.service-now.com';
 export const DEMO_SCOPE = 'x_demo_equipment';
@@ -370,7 +371,7 @@ export async function createDemo({ delay = 450, seed = true, base } = {}) {
   await exec('git', ['-C', appRepo, 'commit', '--allow-empty', '-m', 'Start the app repository']);
   fake.seedServers();
   if (seed) {
-    await seedRuns(harness);
+    await seedRuns(harness, base);
     // The story furthest along has its sandboxes already: the Codex ones signed in, Gemini's (the verifier's) not yet,
     // and the developer's stopped, for the sign-ins card in Settings.
     const laptops = (await harness.listRuns()).find((r) => r.title === 'Laptop refresh approvals');
@@ -407,7 +408,7 @@ Finance rules: https://example.org/finance/cost-centres and https://example.org/
 };
 
 /** Four runs at different stages, so the list, the run view and every tab have something to show. */
-async function seedRuns(h) {
+async function seedRuns(h, base) {
   const write = (slug, tree, name, text) => {
     const dir = runPaths(h.ctx, slug).runDir(tree);
     mkdirSync(dir, { recursive: true });
@@ -441,6 +442,20 @@ async function seedRuns(h) {
     write(a.slug, 'pr', 'usage-verifier.json', `${JSON.stringify({ agent: 'agy', model: 'gemini-4-neon-high', usage: { input_tokens: 38_400, output_tokens: 5_120, thinking_tokens: 2_870, cache_read_tokens: 21_000, total_tokens: 43_520 }, cost_usd: null, duration_ms: 214_000, num_turns: 9 }, null, 2)}\n`);
     await commitRunFolder(h.ctx, a.slug, 'pr', 'Demo: verification');
     finished(a.slug, ['tester-2']);
+    // Tester 2's output, as if it ran in an earlier session of the app: its lane offers to show it.
+    const ended = new Date();
+    const began = new Date(ended.getTime() - 9 * 60_000);
+    const saved = createRoleLogs(join(base, 'role-logs')).open(a.slug, 'tester-2', { started: began.toISOString(), agent: 'codex' });
+    const lines = [
+      '> creating the sandbox sd-' + a.slug + '-tester-2',
+      JSON.stringify({ type: 'thread.started', thread_id: 'demo' }),
+      JSON.stringify({ type: 'item.completed', item: { type: 'mcp_tool_call', server: 'kiwi-sn-tester', tool: 'sn_atf_run_suite' } }),
+      JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'All three acceptance tests passed on the merged build. Wrote qa.md.' } }),
+      JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 61_000, cached_input_tokens: 40_000, output_tokens: 7_500 } }),
+      '> committed qa.md on the pull request branch',
+    ];
+    lines.forEach((l, i) => saved.line(l, began.getTime() + (i + 1) * 60_000));
+    saved.end({ ended: ended.toISOString(), status: 'finished', agent: 'codex' });
     updateMeta(h.ctx, a.slug, (m) => { m.roles.verifier = { code: 0, agent: 'agy', finished: new Date().toISOString(), problems: [] }; });
   }
 

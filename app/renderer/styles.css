@@ -659,6 +659,8 @@ h1 .accent { color: var(--mandarin-deep); }
 .msg.confirm { margin-top: 12px; }
 .agent.host { background: var(--pop-soft); }
 .allow-round { margin-top: 10px; }
+.activity { margin: 4px 0 10px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.earlier-run { margin: 4px 0 8px; }
 
 /* a run from a scope document: its stories, and what won't be built */
 .card.scope h2 { margin: 6px 0 4px; font-size: 18px; word-break: break-word; }

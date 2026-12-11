@@ -125,7 +125,7 @@ function startBackend(demo) {
   ready = (async () => {
     if (backend) await backend.close();
     backend = null;
-    backend = await createBackend({ demo, send, demoOptions: args.screenshot ? { delay: 350 } : {} });
+    backend = await createBackend({ demo, send, demoOptions: args.screenshot ? { delay: 350 } : {}, logDir: join(app.getPath('userData'), 'role-logs') });
     return backend;
   })();
   return ready;
@@ -185,6 +185,8 @@ ipcMain.handle('set-notifications', wrap(async (_b, on) => {
 }));
 // Posts the reviewer's verdicts on the pull request: a public comment. The page sends the pull request the person
 // confirmed; the backend refuses if the run's pull request is another one now.
+ipcMain.handle('saved-logs', wrap(async (b, slug) => b.savedLogs(String(slug))));
+ipcMain.handle('saved-log', wrap(async (b, slug, role) => b.savedLog(String(slug), String(role))));
 ipcMain.handle('post-review', wrap(async (b, slug, url) => b.postReview(String(slug), String(url))));
 ipcMain.handle('set-theme', wrap(async (_b, theme) => {
   if (!THEMES.includes(theme)) return { ok: false, code: 'BAD_THEME', message: `The theme is one of ${THEMES.join(', ')}.` };

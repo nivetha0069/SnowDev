@@ -3,10 +3,12 @@
 // Every result crosses IPC as { ok, value } or { ok: false, code, message }, because Electron drops an error's code.
 import * as harnessIndex from '../../harness/index.mjs';
 import { createRun as harnessCreateRun } from '../../harness/src/runs.mjs';
+import { join } from 'node:path';
 import { describeLine } from './feed.mjs';
 import { createDemo } from './demo.mjs';
 import { createHostExec } from './host-exec.mjs';
 import { LANE_NAMES } from './notices.mjs';
+import { createRoleLogs } from './role-logs.mjs';
 
 const { createHarness } = harnessIndex;
 
@@ -63,6 +65,10 @@ const notInHarness = (what) => ({ ok: false, code: 'NOT_IN_HARNESS', message: `T
 
 const MAX_LINES = 3000;
 
+function asResultSync(fn) {
+  try { return { ok: true, value: fn() }; } catch (e) { return { ok: false, code: e?.code || 'ERROR', message: e?.message || String(e) }; }
+}
+
 export function asResult(promise) {
   return Promise.resolve()
     .then(() => promise())
@@ -73,10 +79,12 @@ export function asResult(promise) {
  * send(event, payload) is how role progress reaches the screens: 'role' events carry
  * { slug, role, type: 'line', line } or { slug, role, type: 'state', session }.
  */
-export async function createBackend({ demo = false, send = () => {}, demoOptions = {}, harness: given = null } = {}) {
+export async function createBackend({ demo = false, send = () => {}, demoOptions = {}, harness: given = null, logDir = null } = {}) {
   const d = demo ? await createDemo(demoOptions) : null;
   // tests pass a fake harness; the real one runs its node commands on the computer's own node (host-exec.mjs)
   const harness = d ? d.harness : given || createHarness({ exec: createHostExec() });
+  // Each lane's output on disk (role-logs.mjs): in demo mode under the demo's temporary folder.
+  const logs = d ? createRoleLogs(join(d.base, 'role-logs')) : logDir ? createRoleLogs(logDir) : null;
   const sessions = new Map();
   const starting = new Set(); // keys of lanes waiting on harness.startRole: busy, though not in sessions yet
   const key = (slug, role) => `${slug}/${role}`;
@@ -134,8 +142,10 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
     const named = (r) => LANE_NAMES[r] || r;
     if (busy) return { ok: false, code: 'BUSY', message: `${named(busy)} is running in the same worktree for this story. Wait for it to finish, then start ${named(role).replace(/^The /, 'the ')}.` };
     const s = { slug, role, agent, status: 'starting', started: new Date().toISOString(), ended: null, result: null, error: null, authError: false, lines: [], handle: null };
+    let saved = null;
     const onLog = (raw) => {
       const line = { raw, entries: describeLine(raw), at: Date.now() };
+      saved?.line(raw, line.at);
       s.lines.push(line);
       if (!s.authError && isAgentAuthError(raw)) s.authError = true;
       if (s.lines.length > MAX_LINES) s.lines.splice(0, s.lines.length - MAX_LINES);
@@ -151,6 +161,10 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
     sessions.set(k, s);
     s.handle = r.value;
     s.status = 'running';
+    if (logs) {
+      saved = logs.open(slug, role, { started: s.started, agent });
+      for (const l of s.lines) saved.line(l.raw, l.at); // what was logged while the role was starting
+    }
     publish(s);
     r.value.done.then(
       (result) => {
@@ -159,7 +173,12 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
         s.status = s.status === 'stopping' ? 'stopped' : result.limited ? 'limited' : result.code === 0 && !result.problems?.length ? 'finished' : result.code === 0 ? 'problems' : 'failed';
       },
       (e) => { s.error = { code: e?.code || 'ERROR', message: e?.message || String(e), ...(e?.command ? { command: String(e.command) } : {}) }; s.status = e?.code === 'STOPPED' || s.status === 'stopping' ? 'stopped' : 'failed'; },
-    ).finally(() => { s.ended = new Date().toISOString(); s.handle = null; publish(s); });
+    ).finally(() => {
+      s.ended = new Date().toISOString();
+      s.handle = null;
+      saved?.end({ ended: s.ended, status: s.status, agent: s.agent, ...(s.error ? { error: s.error } : {}) });
+      publish(s);
+    });
     return { ok: true, value: snapshot(s) };
   }
 
@@ -175,6 +194,22 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
   /** What the run board shows for one story: each role's session, with its log. */
   function roleSessions(slug) {
     return Object.fromEntries(ROLES.map((role) => [role, sessions.has(key(slug, role)) ? snapshot(sessions.get(key(slug, role))) : null]));
+  }
+
+  /** The lanes of a story with output saved on disk, from this or an earlier session of the app. */
+  function savedLogs(slug) {
+    if (!logs) return { ok: true, value: {} };
+    return asResultSync(() => logs.list(slug));
+  }
+
+  /** One lane's saved output, read back the way live output arrives: { start, end, cut, count, lines }. */
+  function savedLog(slug, role) {
+    if (!ROLES.includes(role)) return { ok: false, code: 'BAD_ROLE', message: `There is no role called ${role}.` };
+    if (!logs) return { ok: false, code: 'NO_FILE', message: 'No output was saved for this lane.' };
+    const r = asResultSync(() => logs.read(slug, role));
+    if (r.ok && !r.value) return { ok: false, code: 'NO_FILE', message: 'No output was saved for this lane.' };
+    if (r.ok) r.value.lines = r.value.lines.map((l) => ({ ...l, entries: describeLine(l.raw) }));
+    return r;
   }
 
   const runningCount = () => [...sessions.values()].filter((s) => s.handle).length;
@@ -197,5 +232,5 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
     return asResult(() => harness.postReview(slug));
   }
 
-  return { demo, demoBase: d?.base || null, features, harness, call, startRole, stopRole, roleSessions, runningCount, postReview, close };
+  return { demo, demoBase: d?.base || null, features, harness, call, startRole, stopRole, roleSessions, savedLogs, savedLog, runningCount, postReview, close };
 }

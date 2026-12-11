@@ -14,7 +14,9 @@ export async function tabBoard(body, ctx) {
   // A terminal of your own in the run folder, for what the roles can't do for you: sbx mcp auth, codex login, now-sdk install.
   body.append(termPanel(run));
   const sessions = await api.roleSessions(run.slug);
-  const board = { slug: run.slug, run, lanes: {}, installSlot: h('div.install-slot'), stepsSlot: h('div.steps-slot'), agents: null, usage: {} };
+  const board = { slug: run.slug, run, lanes: {}, installSlot: h('div.install-slot'), stepsSlot: h('div.steps-slot'), agents: null, usage: {}, saved: {} };
+  // Lanes whose output was saved on disk, from this or an earlier session of the app (src/role-logs.mjs).
+  board.saved = await api.savedLogs(run.slug).catch(() => ({}));
   if (state.info?.features?.agents) board.agents = await api.roleAgents().catch(() => null);
   await loadUsage(board);
   body.append(board.installSlot, board.stepsSlot);
@@ -34,7 +36,33 @@ export async function tabBoard(body, ctx) {
   }
   body.append(grid);
   state.board = board;
+  tickActivity(board);
 }
+
+/**
+ * A running lane's "Running for 4 min. Last output 12 s ago.": an agent that prints nothing for minutes (Gemini's
+ * stream-json only says something at its start and end) shows it is still going. One timer for the board, stopped
+ * when the board is gone.
+ */
+function tickActivity(board) {
+  const timer = setInterval(() => {
+    if (state.board !== board || !document.body.contains(board.stepsSlot)) { clearInterval(timer); return; }
+    for (const el of document.querySelectorAll('.activity[data-started]')) el.textContent = activityText(Number(el.dataset.started), Number(el.dataset.last) || null, Number(el.dataset.hidden) || 0);
+  }, 1000);
+}
+
+const ago = (ms) => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+};
+
+/** The running line: elapsed time, the last output, and how many agent events have no summary in the feed. */
+export function activityText(started, last, hidden, now = Date.now()) {
+  return `Running for ${ago(now - started)}. ${last ? `Last output ${ago(now - last)} ago.` : 'No output yet.'}${hidden ? ` ${hidden} agent ${hidden === 1 ? 'event has' : 'events have'} no summary here: "Show everything" has ${hidden === 1 ? 'it' : 'them'}.` : ''}`;
+}
+
+/** Lines that are agent JSON the feed has no summary for. */
+export const hiddenEvents = (lines) => lines.filter((l) => !l.entries.length && String(l.raw).trimStart().startsWith('{')).length;
 
 /** After the run changed: the step line, the install card, and every lane (a refusal may no longer hold). */
 export function redrawBoard(board) {
@@ -474,7 +502,18 @@ export function drawLane(board, lane) {
     parts.push(h('p.muted.small', { 'data-rounds': `${r.used}/${r.limit}` }, `Fix rounds used: ${r.used} of ${r.limit}.`));
   }
 
-  const lines = s?.lines || [];
+  // Without a session in this app, the lane can show the output saved from its last run.
+  const earlier = !s ? lane.earlier : null;
+  const lines = s?.lines || earlier?.lines || [];
+  if (live) {
+    const last = lines.at(-1)?.at || null;
+    const startedAt = Date.parse(s.started) || Date.now();
+    const hidden = hiddenEvents(lines);
+    parts.push(h('p.small.activity', { 'data-started': String(startedAt), 'data-last': last ? String(last) : '', 'data-hidden': String(hidden) }, activityText(startedAt, last, hidden)));
+  }
+  if (earlier) {
+    parts.push(h('p.muted.small.earlier-run', `Saved output from the run that started ${when(earlier.start?.started)}${earlier.end?.ended ? ` and ended ${when(earlier.end.ended)}` : ', which Stott was closed during'}.${earlier.count > lines.length ? ` The last ${lines.length.toLocaleString('en-GB')} of ${earlier.count.toLocaleString('en-GB')} lines are shown.` : ''}${earlier.cut ? ' The file stopped growing at its size limit.' : ''}`));
+  }
   if (lines.length) {
     if (lane.raw) {
       const pre = h('pre.raw', lines.map((l) => `${l.raw}\n`).join(''));
@@ -491,7 +530,16 @@ export function drawLane(board, lane) {
   } else if (!lane.refusal && !setup) {
     parts.push(h('p.quiet.idle', live ? 'Waiting for the first output…' : waits.length ? `Starts once there is ${waits.join(' and ')}.`
       : host ? (lastMerge ? 'Merge again after a fix round or a new build.' : 'Merges once the developer and tester 1 have finished. It runs on this computer, not in a sandbox.')
-      : past ? `Last run${past.agent ? ` on ${agentName(past.agent)}` : ''} ended ${when(past.finished)}. Its output was in an earlier session of the app.` : 'Nothing yet. Press Start when the step before it is done.'));
+      : past && !board.saved?.[lane.role] ? `Last run${past.agent ? ` on ${agentName(past.agent)}` : ''} ended ${when(past.finished)}. Its output was in an earlier session of the app.`
+      : board.saved?.[lane.role] ? `Its last run started ${when(board.saved[lane.role].start?.started)}.` : 'Nothing yet. Press Start when the step before it is done.'));
+    if (!live && board.saved?.[lane.role]) {
+      parts.push(h('div.btn-row', actionButton('Show its output', 'Loading…', 'small', async () => {
+        try {
+          lane.earlier = await api.savedLog(board.slug, lane.role);
+          drawLane(board, lane);
+        } catch (e) { lane.el.querySelector('.lane-body')?.append(msg('bad', null, e.message)); }
+      }, { 'data-action': 'saved-log' })));
+    }
   }
 
   lane.el.replaceChildren(
@@ -591,6 +639,11 @@ api.onRole((p) => {
   if (p.type === 'line') {
     lane.session.lines.push(p.line);
     if (lane.session.lines.length > MAX_LINES) lane.session.lines.splice(0, lane.session.lines.length - MAX_LINES);
+    const act = lane.el.querySelector('.activity');
+    if (act) {
+      act.dataset.last = String(p.line.at);
+      if (!p.line.entries.length && String(p.line.raw).trimStart().startsWith('{')) act.dataset.hidden = String((Number(act.dataset.hidden) || 0) + 1);
+    }
     const log = lane.el.querySelector('ul.log');
     const raw = lane.el.querySelector('pre.raw');
     if (log && !lane.raw) {

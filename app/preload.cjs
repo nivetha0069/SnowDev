@@ -31,6 +31,8 @@ contextBridge.exposeInMainWorld('snowdev', {
   allowRound: (slug, opts) => call('allowRound', slug, opts),
   // A public comment on the pull request: url is the one the person confirmed.
   postReview: (slug, url) => unwrap(ipcRenderer.invoke('post-review', String(slug), String(url))),
+  savedLogs: (slug) => unwrap(ipcRenderer.invoke('saved-logs', String(slug))),
+  savedLog: (slug, role) => unwrap(ipcRenderer.invoke('saved-log', String(slug), String(role))),
 
   startRole: (slug, role, opts) => unwrap(ipcRenderer.invoke('start-role', slug, role, opts || {})),
   roleAgents: () => call('roleAgents'),

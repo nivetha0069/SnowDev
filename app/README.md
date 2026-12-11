@@ -146,6 +146,19 @@ line. The Overview's next-step card says which of these comes next, from the tim
 Two steps never write in the same worktree at once: the merge waits for a fix round, and tester 1 and tester 2
 don't run together. A harness without these calls keeps the old card, which gives the command line to use.
 
+### Role output after a restart
+
+Each lane's output is saved as it arrives, to `role-logs\<story>\<lane>.jsonl` in Stott's own data folder
+(`%APPDATA%\Stott`). A lane whose last run was in an earlier session of the app offers **Show its output**, which reads
+that file back into the same feed. The file is rewritten each time the lane starts, keeps the raw lines (a long line
+is cut at 64 KB), and stops growing at 20,000 lines or 32 MB; a lane shows its last 3,000 lines. The files are never
+in the story's worktrees: the run folder is committed onto the pull request branch, so a log there would be
+published with it. In demo mode they are in the demo's temporary folder.
+
+While a role runs, its lane says how long it has been running and when its last output came. An agent that prints
+little while it works (Gemini through agy says something only at its start and end) shows it is still going, and the
+lane counts the agent events it has no summary for; "Show everything" has them.
+
 ### Notifications
 
 When a role or the merge ends while Stott isn't the window in front, Windows shows a notification: finished, needs
