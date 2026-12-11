@@ -5,7 +5,7 @@
 //   electron . --demo            demo mode: a temporary home and app repo, and a fake sbx (src/demo.mjs)
 //   electron . --screenshot DIR  demo mode, capture every screen into DIR as PNG, then quit
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, session, shell } from 'electron';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -186,6 +186,23 @@ function openTerminal(dir, { dashboard = false } = {}) {
 
 let ptyLib = null;
 try { ptyLib = createRequire(import.meta.url)('node-pty'); } catch { /* no in-app terminal */ }
+// When a ConPTY closes, node-pty lists the console's processes from a helper it starts with child_process.fork, which
+// runs process.execPath as Node.js. Stott.exe has run-as-node switched off (tools/package-win.mjs), so that helper
+// would start a second Stott. Stott ends the shell's process tree itself (endShellTree) before it closes a terminal,
+// and node-pty's list is just the shell.
+if (ptyLib && process.platform === 'win32') {
+  try {
+    const { WindowsPtyAgent } = createRequire(import.meta.url)('node-pty/lib/windowsPtyAgent');
+    WindowsPtyAgent.prototype._getConsoleProcessList = function shellOnly() { return Promise.resolve([this._innerPid]); };
+  } catch { /* another node-pty layout: its own helper runs */ }
+}
+/** Ends a terminal's shell and everything it started (taskkill /T), then closes the pty. */
+function endShellTree(p) {
+  if (process.platform === 'win32' && Number.isInteger(p.pid) && p.pid > 0) {
+    spawnSync(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true, timeout: 5000, stdio: 'ignore' });
+  }
+  try { p.kill(); } catch { /* already gone */ }
+}
 const terms = new Map();
 let nextTerm = 1;
 const size = (n, max) => Math.max(2, Math.min(max, Math.floor(Number(n)) || 0));
@@ -213,10 +230,10 @@ ipcMain.on('term-resize', (e, id, cols, rows) => {
 });
 ipcMain.handle('term-close', wrap(async (_b, id) => {
   const p = terms.get(id);
-  if (p) { terms.delete(id); try { p.kill(); } catch { /* already gone */ } }
+  if (p) { terms.delete(id); endShellTree(p); }
   return ok(true);
 }));
-const closeTerminals = () => { for (const p of terms.values()) { try { p.kill(); } catch { /* already gone */ } } terms.clear(); };
+const closeTerminals = () => { for (const p of terms.values()) endShellTree(p); terms.clear(); };
 
 ipcMain.handle('open-terminal', wrap(async (_b, path, dashboard) => {
   if (typeof path !== 'string' || !existsSync(path) || !statSync(path).isDirectory()) return { ok: false, code: 'NO_FOLDER', message: "That folder doesn't exist." };
