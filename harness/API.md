@@ -81,15 +81,19 @@ A run is a folder `.kiwi/runs/<slug>/` in the app repo, as in kiwi-team.
   uncommitted changes, because the install then matches no commit.
 - `mergeRun(slug, { onLog }) -> { commit, dev, acceptance, built, at, tree }`. Step 4: merges `story/<slug>-dev` and
   `story/<slug>-acceptance` into `story/<slug>-pr` (cut from dev the first time, in the `pr` worktree), runs `npm ci`
-  when the dependencies are missing or the lock file changed, then `now-sdk build` on the host, and commits the
+  when the dependencies are missing, the lock file changed, or they were installed for another platform (a sandbox's
+  Linux packages: `foreignNative`), then `now-sdk build` on the host, and commits the
   build's ids. A conflict only in `src/fluent/generated/` or `package-lock.json` takes the incoming side, because the
   build rewrites them; any other conflict undoes the merge (`MERGE_CONFLICT`) for a person to resolve. Refused
   (`DIRTY`) while dev, acceptance or pr has uncommitted changes; `BUILD_FAILED` leaves the merge commits but commits
   nothing after them. Each merge is kept in `readRun(slug).merges`. `tree` is the pr worktree's path, to install from.
 - `installTarget(slug, { tree = 'dev' }) -> { alias, aliasHost, host }`: where `installTree` would install, without
-  installing. `alias` is `settings.sdkAlias`; `aliasHost` is that alias's host in `now-sdk auth --list` (run with the
-  worktree's own now-sdk); `host` is the instance the kiwistack guard checks. Refusals: `NO_SDK_ALIAS`, `NO_BRANCH`,
-  `NO_SDK` (no now-sdk in the worktree: `error.command` is the `npm ci` to run), `SDK_AUTH_UNREADABLE`, `PRODUCTION`,
+  installing. `alias` is `settings.sdkAlias`; `aliasHost` is that alias's host in `now-sdk auth --list`; `host` is the
+  instance the kiwistack guard checks. now-sdk runs from this computer's own copy of the worktree's packages, not the
+  worktree's `node_modules` (a sandbox installs those, for Linux, and reinstalls them each round): `package.json` and
+  `package-lock.json` are copied to `~/.kiwistack/host-sdk/<slug>/<tree>/` and given `npm ci --ignore-scripts` there,
+  again only when they change; the worktree stays the project (`cwd`). Refusals: `NO_SDK_ALIAS`, `NO_BRANCH`, `NO_SDK`
+  (no package files in the worktree yet, or that `npm ci` failed), `SDK_AUTH_UNREADABLE`, `PRODUCTION`,
   `INSTANCE_UNREACHABLE`, and `ALIAS_MISMATCH` when the alias and the guarded instance differ. Nothing is installed
   unless they are the same development instance.
 - `installTree(slug, { tree = 'dev', name, automatic?, expect?, onLog }) -> { commit, tree, by, at, automatic }`:

@@ -2,11 +2,12 @@
 // now-sdk, and pushing the pull request branch and opening its pull request with gh. Both run on the host, where the
 // person's credentials are: nothing here goes into a sandbox. Also the per-run auto-advance record, so run.json says
 // which steps ran by themselves and who turned that on.
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { HarnessError, git, gitOrThrow, loadSettings } from './base.mjs';
-import { changedFiles, readRun, recordInstall, recordPr, runPaths, treeCommit, updateMeta } from './runs.mjs';
+import { changedFiles, npmCli, readRun, recordInstall, recordPr, runPaths, treeCommit, updateMeta } from './runs.mjs';
 
 const listed = (files) => `${files.slice(0, 5).join(', ')}${files.length > 5 ? ', ...' : ''}`;
 // A remote URL can carry a token (https://user:token@host/...): it is never stored or shown with it.
@@ -31,13 +32,36 @@ export function parseAuthList(text) {
 }
 
 /**
- * The now-sdk in a worktree: the one its package.json installed, which is what `now-sdk install` there runs.
+ * The now-sdk this computer runs for a worktree: not the worktree's own node_modules, which the developer's sandbox
+ * installs (for Linux) and reinstalls each round, but a copy of its package.json and package-lock.json under
+ * ~/.kiwistack/host-sdk/<slug>/<tree>, given npm ci on this computer. No sandbox sees that folder. It is installed again
+ * only when the lock file (or package.json) changes. The worktree stays the project now-sdk works on (its cwd).
  * ctx.sdkIn replaces this in demo mode.
  */
-function sdkIn(ctx, wt) {
+async function hostSdk(ctx, slug, tree, wt, onLog = () => {}) {
   if (ctx.sdkIn) return ctx.sdkIn(wt);
-  const sdk = join(wt, 'node_modules', '@servicenow', 'sdk', 'bin', 'index.js');
-  return existsSync(sdk) ? sdk : null;
+  const pkg = join(wt, 'package.json');
+  const lock = join(wt, 'package-lock.json');
+  if (!existsSync(pkg) || !existsSync(lock)) {
+    throw new HarnessError('NO_SDK', `The ${tree} worktree has no package.json and package-lock.json yet, so there is no now-sdk to install with.${tree === 'dev' ? ' The developer adds them when it builds.' : ''}`);
+  }
+  const dir = join(ctx.home, 'host-sdk', slug, tree);
+  const sdk = join(dir, 'node_modules', '@servicenow', 'sdk', 'bin', 'index.js');
+  const stamp = createHash('sha256').update(readFileSync(pkg)).update(readFileSync(lock)).update(`${process.platform}-${process.arch}`).digest('hex');
+  const stampFile = join(dir, '.stamp');
+  if (existsSync(sdk) && existsSync(stampFile) && readFileSync(stampFile, 'utf8') === stamp) return sdk;
+  mkdirSync(dir, { recursive: true });
+  for (const f of ['package.json', 'package-lock.json', '.npmrc']) if (existsSync(join(wt, f))) copyFileSync(join(wt, f), join(dir, f));
+  onLog(`> npm ci in ${dir}: now-sdk for this computer, from the ${tree} worktree's lock file`);
+  // No scripts: this folder holds the packages only, not the project.
+  const args = ['ci', '--ignore-scripts', '--no-audit', '--no-fund'];
+  const npm = npmCli();
+  const r = await (npm ? ctx.exec(process.execPath, [npm, ...args], { cwd: dir, timeout: 15 * 60_000, onLine: onLog }) : ctx.exec('npm', args, { cwd: dir, timeout: 15 * 60_000, onLine: onLog }));
+  if (r.code !== 0 || !existsSync(sdk)) {
+    throw new HarnessError('NO_SDK', `Installing now-sdk for this computer failed (npm ci in ${dir}): ${(r.stderr || r.stdout || 'no now-sdk in the lock file').trim().split(/\r?\n/).slice(-3).join(' ')}`);
+  }
+  writeFileSync(stampFile, stamp);
+  return sdk;
 }
 
 /**
@@ -65,21 +89,14 @@ async function guardedInstance(ctx, settings) {
  * aliasHost the host now-sdk has for it, host the instance the kiwistack guard checked (not production). Refused unless
  * all three are known and the two hosts are the same instance: the guard must check the instance the install goes to.
  */
-export async function installTarget(ctx, slug, { tree = 'dev' } = {}) {
+export async function installTarget(ctx, slug, { tree = 'dev', onLog = () => {} } = {}) {
   const settings = loadSettings(ctx);
   readRun(ctx, slug);
   const alias = settings.sdkAlias;
   if (!alias) throw new HarnessError('NO_SDK_ALIAS', 'No now-sdk alias is set (settings sdkAlias), so the harness doesn\'t know which instance to install to. Set it in Settings.');
   const wt = runPaths(ctx, slug).tree(tree);
   if (!existsSync(wt)) throw new HarnessError('NO_BRANCH', `The ${tree} worktree is missing.`);
-  const sdk = sdkIn(ctx, wt);
-  if (!sdk) {
-    // The dev worktree's packages belong to the developer's sandbox, which installs them when it builds: installing
-    // them here could replace them under it. The pr worktree's are this computer's own (mergeRun runs npm ci there).
-    if (tree === 'dev') throw new HarnessError('NO_SDK', 'There is no now-sdk in the dev worktree yet (node_modules/@servicenow/sdk): the developer installs its packages in its sandbox when it builds. Install from this computer once the developer has built.');
-    throw new HarnessError('NO_SDK', `There is no now-sdk in the ${tree} worktree (node_modules/@servicenow/sdk). Run npm ci there once, then try again.`,
-      { command: `npm ci --prefix "${wt}"` });
-  }
+  const sdk = await hostSdk(ctx, slug, tree, wt, onLog);
   const list = await ctx.exec(process.execPath, [sdk, 'auth', '--list'], { cwd: wt, timeout: 60_000 });
   const aliases = list.code === 0 ? parseAuthList(list.stdout) : null;
   if (!aliases) throw new HarnessError('SDK_AUTH_UNREADABLE', `now-sdk couldn't list its credentials, so the harness can't tell where ${alias} installs: ${(list.stderr || list.stdout).trim().split(/\r?\n/).slice(-2).join(' ')}`);
@@ -108,14 +125,14 @@ export async function installTree(ctx, slug, { tree = 'dev', name, automatic = n
   const commit = await treeCommit(ctx, slug, tree);
   const dirty = await changedFiles(ctx, wt);
   if (dirty.length) throw new HarnessError('DIRTY', `The ${tree} worktree has uncommitted changes (${listed(dirty)}), so an install of it matches no commit. Commit or discard them first.`);
-  const target = await installTarget(ctx, slug, { tree });
+  const target = await installTarget(ctx, slug, { tree, onLog });
   if (expect && (expect.alias !== target.alias || hostOf(expect.host) !== target.host)) {
     throw new HarnessError('TARGET_CHANGED', expect.alias && expect.host
       ? `Auto-advance was turned on to install with ${expect.alias} on ${expect.host}; it is now ${target.alias} on ${target.host}. Turn it on again to confirm.`
       : `Auto-advance was turned on before the install target was known. It would install with ${target.alias} on ${target.host}: turn it on again to confirm that.`);
   }
   onLog(`> now-sdk install --auth ${target.alias} (${target.host}) in ${wt}, commit ${commit.slice(0, 10)}${automatic ? ', automatic' : ''}`);
-  const r = await ctx.exec(process.execPath, [sdkIn(ctx, wt), 'install', '--auth', target.alias], { cwd: wt, timeout: 20 * 60_000, onLine: onLog, input: '' });
+  const r = await ctx.exec(process.execPath, [await hostSdk(ctx, slug, tree, wt, onLog), 'install', '--auth', target.alias], { cwd: wt, timeout: 20 * 60_000, onLine: onLog, input: '' });
   if (r.code !== 0) {
     throw new HarnessError('INSTALL_FAILED', `now-sdk install failed (exit ${r.code}); see the log. Nothing was recorded.`, { command: `now-sdk install --auth ${target.alias}` });
   }

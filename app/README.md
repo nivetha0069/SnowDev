@@ -298,6 +298,11 @@ review, any refusal or error (a failed install, a sign-in, a sandbox from anothe
 result that isn't clean, tests it can't count in `qa.md`, and a failed proof check. A stop turns it off for that
 story, with the reason on the card; turn it on again once you've looked. **Turn off** lets a running lane finish.
 
+Installs run now-sdk from this computer's own copy of the worktree's packages (`~/.kiwistack/host-sdk/`, installed
+with `npm ci` the first time and whenever the lock file changes), not from the worktree's `node_modules`, which the
+developer's sandbox installs for Linux. The first install of a story, or the first check when you turn it on, can
+take a minute or two for that.
+
 Before it turns on, the card shows what it will act as and on: your name from Settings, the now-sdk alias and the
 instance it installs to (checked through the kiwistack guard: never production, and the alias must point at the
 same instance), and the remote and branch it pushes to. Each automatic install and push holds to what you confirmed

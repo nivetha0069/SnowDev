@@ -365,14 +365,35 @@ async function mergeBranch(ctx, wt, branch, onLog) {
 }
 
 /** npm's own script, run with this node: no shell, so the .cmd shims on Windows don't matter. */
-function npmCli() {
+export function npmCli() {
   const dir = dirname(process.execPath);
   return [join(dir, 'node_modules', 'npm', 'bin', 'npm-cli.js'), join(dir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js')].find(existsSync) || null;
 }
 
+const PLATFORM_PART = /-(linux|darwin|win32|freebsd|openbsd|android|sunos)-/;
+
 /**
- * Builds the merged branch on the host: npm ci when the dependencies are missing or the lock file changed, then
- * now-sdk build, which writes the ids of the merged records into src/fluent/generated/.
+ * The packages in dir/node_modules built for another computer: when it has packages with a native part for some
+ * platform (@napi-rs/keyring-linux-x64-gnu, @swc/core-win32-x64-msvc...) but none for this one, the names of
+ * those; else null. A sandbox installs Linux ones, which can't run on Windows ("Cannot find native binding").
+ */
+export function foreignNative(dir) {
+  const nm = join(dir, 'node_modules');
+  if (!existsSync(nm)) return null;
+  const native = [];
+  for (const scope of readdirSync(nm).filter((n) => n.startsWith('@'))) {
+    let names = [];
+    try { names = readdirSync(join(nm, scope)); } catch { continue; }
+    for (const n of names) if (PLATFORM_PART.test(`${n}-`)) native.push(`${scope}/${n}`);
+  }
+  if (!native.length) return null;
+  return native.some((n) => n.includes(`-${process.platform}-`)) ? null : native;
+}
+
+/**
+ * Builds the merged branch on the host: npm ci when the dependencies are missing, the lock file changed, or they
+ * were installed for another platform (a sandbox's), then now-sdk build, which writes the ids of the merged records
+ * into src/fluent/generated/.
  */
 async function buildTree(ctx, wt, { lockChanged, onLog }) {
   if (!existsSync(join(wt, 'package.json'))) {
@@ -381,8 +402,9 @@ async function buildTree(ctx, wt, { lockChanged, onLog }) {
   }
   const npm = npmCli();
   const run = (args) => (npm ? ctx.exec(process.execPath, [npm, ...args], { cwd: wt, timeout: 15 * 60_000, onLine: onLog }) : ctx.exec('npm', args, { cwd: wt, timeout: 15 * 60_000, onLine: onLog }));
-  if (lockChanged || !existsSync(join(wt, 'node_modules'))) {
-    onLog('> npm ci');
+  const foreign = foreignNative(wt);
+  if (lockChanged || !existsSync(join(wt, 'node_modules')) || foreign) {
+    onLog(foreign ? `> npm ci (the packages were installed for another platform: ${foreign.slice(0, 3).join(', ')})` : '> npm ci');
     const r = await run(['ci']);
     if (r.code !== 0) throw new HarnessError('BUILD_FAILED', `npm ci failed in ${wt}: ${(r.stderr || r.stdout).trim().split(/\r?\n/).slice(-5).join(' ')}`);
   }

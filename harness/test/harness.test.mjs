@@ -7,6 +7,7 @@ import { createHarness } from '../index.mjs';
 import { realExec, sandboxPath } from '../src/base.mjs';
 import { parseInspect } from '../src/checks.mjs';
 import { pathProblems, sandboxName, sandboxOfOtherRun } from '../src/roles.mjs';
+import { foreignNative } from '../src/runs.mjs';
 import { chosenProducts, factsJson, fillBrief, parseBuildTag } from '../src/instance.mjs';
 import { AGENT_SPECS, agentCommand } from '../src/agents.mjs';
 import * as auto from '../src/auto.mjs';
@@ -570,6 +571,16 @@ test('merge cuts -pr from dev, merges the acceptance tests in, builds on the hos
   assert.deepEqual(calls.filter((c) => c.cmd === process.execPath).map((c) => c.args.at(-1)), ['build'], 'dependencies in place: build only');
   assert.equal((await h.readRun(run.slug)).merges.at(-1).commit, again.commit);
 
+  // Packages a sandbox installed in the pr worktree (tester 2's, for Linux) can't build here: npm ci again first.
+  const other = process.platform === 'linux' ? 'win32' : 'linux';
+  put(trees.pr, `node_modules/@napi-rs/keyring-${other}-x64-gnu/package.json`, '{}');
+  put(trees.dev, 'src/fluent/another.now.ts', '// another change');
+  await commitAll(trees.dev, 'developer again');
+  calls.length = 0;
+  await h.mergeRun(run.slug);
+  assert.deepEqual(calls.filter((c) => c.cmd === process.execPath).map((c) => c.args.at(-1)), ['ci', 'build'], 'foreign packages: npm ci, then build');
+  rmSync(join(trees.pr, 'node_modules', '@napi-rs'), { recursive: true, force: true });
+
   // Any other conflict is undone and left to a person.
   put(trees.pr, 'src/fluent/table.now.ts', '// changed on pr');
   await commitAll(trees.pr, 'hand edit on pr');
@@ -992,9 +1003,16 @@ const AUTH_LIST = '[now-sdk] Listing all credentials: \n[pdi]\n      host = http
 test('installTree installs a clean worktree with the configured alias, only on the instance the guard checked', async () => {
   let guard = { host: HOST };
   let installCode = 0;
+  const npmRuns = [];
   const { h, calls, base } = await setup({
     extra: { installGuard: async () => { if (guard instanceof Error) throw guard; return guard; } },
-    host: async (cmd, args) => {
+    host: async (cmd, args, opts) => {
+      // npm ci in the host copy: puts a now-sdk there.
+      if ((cmd === 'npm' || /npm-cli\.js$/.test(args[0] || '')) && args.includes('ci')) {
+        npmRuns.push(opts.cwd);
+        put(opts.cwd, 'node_modules/@servicenow/sdk/bin/index.js', '// now-sdk for this computer');
+        return { code: 0, stdout: 'added 1 package', stderr: '' };
+      }
       if (args.includes('auth') && args.includes('--list')) return { code: 0, stdout: AUTH_LIST, stderr: '' };
       if (args.includes('install')) return { code: installCode, stdout: 'installed', stderr: installCode ? 'boom' : '' };
       return null;
@@ -1007,7 +1025,13 @@ test('installTree installs a clean worktree with the configured alias, only on t
   await assert.rejects(h.installTree(run.slug, { name: 'Sam' }), { code: 'NO_SDK_ALIAS' });
   await h.saveSettings({ sdkAlias: 'pdi' });
   await assert.rejects(h.installTree(run.slug, { name: 'Sam' }), { code: 'NO_SDK' });
-  put(dev, 'node_modules/@servicenow/sdk/bin/index.js', '// now-sdk');
+  // The developer's build: its package files, and node_modules its Linux sandbox installed (no Windows parts).
+  put(dev, 'package.json', '{ "name": "app", "dependencies": { "@servicenow/sdk": "4.14.2" } }\n');
+  put(dev, 'package-lock.json', '{ "lockfileVersion": 3 }\n');
+  put(dev, '.gitignore', 'node_modules/\n');
+  await commitAll(dev, 'packages');
+  put(dev, 'node_modules/@servicenow/sdk/bin/index.js', '// now-sdk the sandbox installed');
+  put(dev, 'node_modules/@napi-rs/keyring-linux-x64-gnu/index.js', '');
 
   // The alias must install to the instance the guard checks, and the guard must pass.
   await h.saveSettings({ sdkAlias: 'uat' });
@@ -1046,6 +1070,33 @@ test('installTree installs a clean worktree with the configured alias, only on t
   assert.equal(entry.automatic, 'Sam');
   assert.equal((await h.readRun(run.slug)).installs.at(-1).automatic, 'Sam');
   assert.ok(logs.some((l) => /now-sdk install --auth pdi .*automatic/.test(l)));
+
+  // now-sdk ran from this computer's own copy, never the worktree's (sandbox-installed) one, with the worktree as
+  // its project; npm ci ran once in that copy for this lock file.
+  const sdkCalls = calls.filter((c) => c.cmd === process.execPath && /sdk[\\/]bin[\\/]index\.js$/.test(c.args[0] || ''));
+  assert.ok(sdkCalls.length > 0);
+  const hostCopy = join(base, 'home', 'host-sdk', run.slug, 'dev');
+  assert.ok(sdkCalls.every((c) => c.args[0].startsWith(hostCopy)), sdkCalls.map((c) => c.args[0]).join(' '));
+  assert.deepEqual(npmRuns, [hostCopy]);
+  assert.equal(readFileSync(join(hostCopy, 'package-lock.json'), 'utf8'), '{ "lockfileVersion": 3 }\n');
+  // A new lock file: npm ci again before the next install.
+  put(dev, 'package-lock.json', '{ "lockfileVersion": 3, "packages": {} }\n');
+  await commitAll(dev, 'lock');
+  await h.installTree(run.slug, { name: 'Sam' });
+  assert.equal(npmRuns.length, 2);
+});
+
+test('foreignNative: packages a sandbox installed for another platform are found; this platform\'s, or none, are fine', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'snowdev-native-'));
+  assert.equal(foreignNative(dir), null, 'no node_modules');
+  put(dir, 'node_modules/@servicenow/sdk/package.json', '{}');
+  assert.equal(foreignNative(dir), null, 'no native parts at all');
+  const other = process.platform === 'linux' ? 'win32' : 'linux';
+  put(dir, `node_modules/@napi-rs/keyring-${other}-x64-gnu/package.json`, '{}');
+  put(dir, `node_modules/@swc/core-${other}-x64-gnu/package.json`, '{}');
+  assert.deepEqual(foreignNative(dir), [`@napi-rs/keyring-${other}-x64-gnu`, `@swc/core-${other}-x64-gnu`]);
+  put(dir, `node_modules/@swc/core-${process.platform}-${process.arch}/package.json`, '{}');
+  assert.equal(foreignNative(dir), null, 'this platform\'s part is there too');
 });
 
 test('ghRepoOf reads the GitHub repository from https, ssh and scp-style remotes, and nothing from a path', () => {
