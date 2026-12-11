@@ -149,7 +149,7 @@ don't run together. A harness without these calls keeps the old card, which give
 ### Role output after a restart
 
 Each lane's output is saved as it arrives, to `role-logs\<story>\<lane>.jsonl` in Stott's own data folder
-(`%APPDATA%\Stott`). A lane whose last run was in an earlier session of the app offers **Show its output**, which reads
+(`%APPDATA%\snowdev-app`, its name from before the rename). A lane whose last run was in an earlier session of the app offers **Show its output**, which reads
 that file back into the same feed. The file is rewritten each time the lane starts, keeps the raw lines (a long line
 is cut at 64 KB), and stops growing at 20,000 lines or 32 MB; a lane shows its last 3,000 lines. The files are never
 in the story's worktrees: the run folder is committed onto the pull request branch, so a log there would be
