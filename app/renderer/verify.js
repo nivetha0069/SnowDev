@@ -41,7 +41,10 @@
   /** The sbx command in a harness message: "sbx exec -it <sandbox> <command...>", up to the comma or full stop after it. */
   function commandIn(message) {
     const m = /(sbx exec -it [^\s,()]*[^\s,().](?: [^\s,()]*[^\s,().])*?)(?=,|\.(?:\s|$)|\)|$)/.exec(String(message || ''));
-    return m ? m[1] : null;
+    if (m) return m[1];
+    // SANDBOX_OF_OTHER_RUN: "Remove it (sbx rm --force <sandbox>) and start <role> again."
+    const rm = /\b(sbx rm --force [A-Za-z0-9][\w.-]*[A-Za-z0-9])/.exec(String(message || ''));
+    return rm ? rm[1] : null;
   }
 
   /**

@@ -119,6 +119,13 @@ When the crawler finishes without citing a single page (its result's `sourced` i
 nothing sourced** in mandarin, with what that means for requirements and a button to the setup check, which notes a
 missing `firecrawl` sbx server.
 
+### A sandbox from another story
+
+Each role runs in a sandbox named after the story. Before the harness made long names unique, two stories whose names
+start the same could get the same sandbox name. If a role finds a sandbox with its name that has another story's
+folders attached, it won't run in it: its lane says **Sandbox in the way**, with the `sbx rm --force <sandbox>` command
+to copy or run in the story's terminal. Then press Start again, and the role makes a fresh sandbox.
+
 ### Sign-ins
 
 Settings has a **Sign-ins** card, with a terminal of its own underneath (in your home folder), so every sign-in can

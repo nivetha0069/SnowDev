@@ -58,6 +58,9 @@ test('the command to run, out of the harness\'s sign-in and set-up messages', ()
   assert.equal(commandIn('Sign in once, in a terminal: sbx exec -it sd-x-tester-1 codex login --device-auth. Then start tester-1 again.'), 'sbx exec -it sd-x-tester-1 codex login --device-auth');
   assert.equal(commandIn('Install it there by hand (sbx exec -it sd-x-verifier-muse sh), sign in'), 'sbx exec -it sd-x-verifier-muse sh');
   assert.equal(commandIn('Installing the Antigravity CLI in the sandbox failed; see the log.'), null);
+  // SANDBOX_OF_OTHER_RUN, worded as the harness words it.
+  assert.equal(commandIn("Sandbox sd-stories-example-itsm-app-example-cla-requirements already exists with another run's folders attached, so requirements won't run in it. Remove it (sbx rm --force sd-stories-example-itsm-app-example-cla-requirements) and start requirements again."),
+    'sbx rm --force sd-stories-example-itsm-app-example-cla-requirements');
 });
 
 test('the feed reads agy\'s first and last events and skips the rest', () => {

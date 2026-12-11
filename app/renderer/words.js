@@ -67,6 +67,9 @@ export const SETUP_PROBLEMS = {
   NOT_SIGNED_IN: { title: (a) => `${agentName(a)} isn't signed in in this sandbox`, chip: 'Needs sign-in' },
   NOT_SET_UP: { title: (a) => `${agentName(a)} isn't installed in this sandbox`, chip: 'Not set up' },
   SETUP_FAILED: { title: (a) => `Setting up ${agentName(a)} in the sandbox failed`, chip: 'Setup failed' },
+  // A sandbox with this role's name already has another story's folders attached (two stories whose names start the
+  // same, on an older harness's naming). Removing it lets the role make a fresh one.
+  SANDBOX_OF_OTHER_RUN: { title: () => 'A sandbox from another story has this name', chip: 'Sandbox in the way' },
 };
 
 
