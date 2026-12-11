@@ -6,6 +6,8 @@ import { state } from '../state.js';
 import { installState, pastText, tabBoard } from './board.js';
 import { tabBrief } from './brief.js';
 import { afterBuild } from '../steps.js';
+import { renderDiff, renderMarkdown } from '../markdown.js';
+import { rollup, rollupText, verdictPills } from '../verdicts.js';
 import { tabCriteria } from './criteria.js';
 import { ROLE_INFO, STAGES, TREE_NAMES, agentName, roleName, stageIndex, stageInfo, stageLabel } from '../words.js';
 
@@ -182,6 +184,28 @@ export async function tabOverview(body, ctx, route) {
     }).catch((e) => card.replaceChildren(msg('bad', null, e.message)));
   }
 
+  // What the review files say, one pill each, and what the roles have used.
+  const review = ['qa.md', 'review.md', 'security.md', 'slop.md'].filter((f) => run.files[f]);
+  if (review.length || run.gate) {
+    const card = h('div.card.verdicts', { id: 'verdicts' }, h('div.kicker', 'What the checks say'), h('p.muted.small', 'Reading the files…'));
+    body.append(card);
+    Promise.all(review.map((f) => api.readRunFile(run.slug, f).then((t) => [f, t], () => [f, null]))).then((pairs) => {
+      const pills = verdictPills(run, Object.fromEntries(pairs.filter(([, t]) => t != null)));
+      card.replaceChildren(h('div.kicker', 'What the checks say'), h('ul.pills', pills.map((p) => h('li',
+        h(`button.pill.${p.kind}`, { type: 'button', 'data-pill': p.id, 'data-kind': p.kind, disabled: !p.file, onclick: () => p.file && openFile(p.file) },
+          h('span.pill-label', p.label), h('span.pill-text', p.text))))),
+        h('p.muted.small', 'As each file states it. Only the proof check (gate.txt) decides whether the story passes.'));
+    }).catch((e) => card.replaceChildren(msg('bad', null, e.message)));
+  }
+  const usageFiles = Object.keys(run.files).filter((f) => /^usage-.+\.json$/.test(f));
+  if (usageFiles.length) {
+    const line = h('p.small.rollup', { id: 'rollup' });
+    body.append(line);
+    Promise.all(usageFiles.map((f) => api.readRunFile(run.slug, f).then((t) => [f, JSON.parse(t)], () => [f, null]))).then((pairs) => {
+      line.textContent = rollupText(rollup(Object.fromEntries(pairs.filter(([, u]) => u)))) || '';
+    });
+  }
+
   const viewer = h('div.card.flush.viewer', h('div.empty', h('p', 'Pick a file on the left to read it here.')));
   const names = Object.keys(run.files).sort((a, b) => order(a) - order(b) || a.localeCompare(b));
   const rows = names.map((name) => {
@@ -191,10 +215,20 @@ export async function tabOverview(body, ctx, route) {
     const open = async () => {
       for (const r of tr.parentElement.children) r.classList.remove('open');
       tr.classList.add('open');
-      viewer.replaceChildren(h('div.viewer-head', h('strong.mono', name), h('span.muted.small', `on the ${TREE_NAMES[f.where] || f.where}`)), h('pre', 'Loading…'));
+      // Markdown and the diff are shown formatted (markdown.js: text nodes only); the raw text is a click away.
+      const kind = /\.md$/i.test(name) ? 'md' : /\.(patch|diff)$/i.test(name) ? 'diff' : null;
+      const toggle = kind ? h('button.link.small.on-hero', { type: 'button', 'data-action': 'raw-toggle' }, 'Show the raw text') : null;
+      viewer.replaceChildren(h('div.viewer-head', h('strong.mono', name), h('span.viewer-tools', h('span.muted.small', `on the ${TREE_NAMES[f.where] || f.where}`), toggle)), h('pre', 'Loading…'));
       try {
         const text = await api.readRunFile(run.slug, name);
-        viewer.lastChild.textContent = text;
+        const formatted = () => (kind === 'md' ? renderMarkdown(text) : renderDiff(text));
+        let raw = !kind;
+        const show = () => {
+          viewer.lastChild.replaceWith(raw ? h('pre', text) : h('div.viewer-body', formatted()));
+          if (toggle) toggle.textContent = raw ? 'Show it formatted' : 'Show the raw text';
+        };
+        toggle?.addEventListener('click', () => { raw = !raw; show(); });
+        show();
       } catch (e) { viewer.lastChild.replaceWith(msg('bad', null, e.message)); }
     };
     tr.addEventListener('click', open);

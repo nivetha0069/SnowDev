@@ -58,13 +58,100 @@ Signed off:
 - Should a cancelled request free its stock straight away?
 `;
 
+// The run files below follow the shapes the proof check reads (plugins/kiwistack/scripts/check-run.mjs), so a demo
+// story can pass it: every requirement cites a page that was read and has a Confirm line, recon covers it and
+// decisions adopts it, and every finding has a Proof line.
 const REQUIREMENTS = (title) => `# Requirements: ${title}
 
-| ID | Requirement | Source |
-| --- | --- | --- |
-| R1 | Every request names a cost centre. | https://example.org/finance/cost-centres |
-| R2 | Spending over the limit needs a second approval. | https://example.org/finance/approval-limits |
-| R3 | Employees can see the state of their own requests. | ServiceNow docs, "Request fulfillment" |
+## Problem
+
+Requests are approved in email, so nobody can tell which ones were approved, by whom, or against which limit.
+
+## Requirements
+
+### R1 Every request names a cost centre
+- Source: https://example.org/finance/cost-centres
+- Confirm: the request table has a cost centre field, and it is mandatory on the form.
+
+### R2 Spending over the limit needs a second approval
+- Source: https://example.org/finance/approval-limits
+- Confirm: an approval rule exists for amounts over the limit, with a second approver.
+
+### R3 Employees can see the state of their own requests
+- Source: https://example.org/assets/refresh-policy
+- Confirm: the portal lists requests opened by the signed-in user, with their state.
+
+## Not found
+
+- Who may change an approval limit: no page that was read says.
+
+## Pages read
+
+- https://example.org/finance/cost-centres
+- https://example.org/finance/approval-limits
+- https://example.org/assets/refresh-policy
+`;
+
+const RECON = (title) => `# Recon: ${title}
+
+## Facts
+
+- x_demo_request has opened_by, state and cost_centre.
+- Approvals use sysapproval_approver.
+
+## Counts
+
+| What | Count |
+| --- | --- |
+| x_demo_request records | 214 |
+| Open requests | 37 |
+
+## Requirements
+
+- R1: cost_centre exists on x_demo_request and is mandatory on the form.
+- R2: no approval rule for the second approval yet: the build adds one.
+- R3: the portal's "My requests" list already filters on opened_by.
+`;
+
+const DOMAIN = (title) => `# Domain: ${title}
+
+## Definitions
+
+- Open: any state before Closed or Cancelled.
+- Over the limit: an amount above the cost centre's approval limit.
+`;
+
+const DECISIONS = (title) => `# Decisions: ${title}
+
+R1: adopt (the finance policy requires it)
+R2: adopt (the approval limits page sets it)
+R3: adopt (the portal already has the list; the build only checks it)
+`;
+
+const QA = (title) => `# QA: ${title}
+
+## ATF
+- AC1 passed
+- AC2 passed
+- AC3 passed
+
+## Counts
+
+| What | Expected | Found | Match |
+| --- | --- | --- | --- |
+| Open requests | 37 | 37 | yes |
+
+## States
+
+- A request over the limit waits for its second approval.
+
+## Findings
+
+- None
+
+## Update set
+
+Source audit: ALL_IN_SOURCE
 `;
 
 /** What each fake agent says and does. `files` are written when the run ends, relative to the run's worktrees root. */
@@ -111,8 +198,9 @@ function script(role, slug, title) {
         'acceptance.md has three criteria and two open questions for the person who signs off.',
       ]),
       files: {
-        [join('story', '.kiwi', 'runs', slug, 'recon.md')]: `# Recon: ${title}\n\n- x_demo_request: 214 records, opened_by and state present.\n`,
-        [join('story', '.kiwi', 'runs', slug, 'domain.md')]: `# Domain: ${title}\n\n- "Open" means any state before Closed or Cancelled.\n`,
+        [join('story', '.kiwi', 'runs', slug, 'recon.md')]: RECON(title),
+        [join('story', '.kiwi', 'runs', slug, 'domain.md')]: DOMAIN(title),
+        [join('story', '.kiwi', 'runs', slug, 'decisions.md')]: DECISIONS(title),
         [join('story', '.kiwi', 'runs', slug, 'acceptance.md')]: SAMPLE_ACCEPTANCE(title),
       },
     };
@@ -130,7 +218,7 @@ function script(role, slug, title) {
       ]),
       files: {
         [join('dev', 'src', 'fluent', 'tables', 'request.now.ts')]: '// Demo build output.\nexport {};\n',
-        [join('dev', '.kiwi', 'runs', slug, 'build.md')]: `# Build: ${title}\n\n- Table x_demo_request: list view "My requests".\n- Business rule: second approval over 2,000.\n`,
+        [join('dev', '.kiwi', 'runs', slug, 'build.md')]: `# Build: ${title}\n\n## Built\n\n- Table x_demo_request: list view "My requests".\n- Business rule: second approval over 2,000.\n`,
       },
     };
     case 'tester-1': return {
@@ -160,7 +248,7 @@ function script(role, slug, title) {
         { type: 'mcp_tool_call', server: 'kiwi-sn-tester', tool: 'sn_atf_run_suite' },
         'All three acceptance tests passed on the merged build.',
       ]),
-      files: { [join('pr', '.kiwi', 'runs', slug, 'qa.md')]: `# QA: ${title}\n\n## ATF\n- AC1 passed\n- AC2 passed\n- AC3 passed\n` },
+      files: { [join('pr', '.kiwi', 'runs', slug, 'qa.md')]: QA(title) },
     };
     case 'reviewer': return {
       lines: codex([
@@ -168,9 +256,9 @@ function script(role, slug, title) {
         'Read diff.patch and the run folder. Wrote review.md, security.md and slop.md.',
       ]),
       files: {
-        [join('pr', '.kiwi', 'runs', slug, 'review.md')]: `# Review: ${title}\n\nVerdict: approve, with one suggestion\n\n## Findings\n- (suggestion) The approval flow could name its stages.\n`,
-        [join('pr', '.kiwi', 'runs', slug, 'security.md')]: `# Security: ${title}\n\nVerdict: no findings\n`,
-        [join('pr', '.kiwi', 'runs', slug, 'slop.md')]: `# Slop: ${title}\n\nVerdict: clean\n`,
+        [join('pr', '.kiwi', 'runs', slug, 'review.md')]: `# Review: ${title}\n\n## Verdict\nShip with fixes\n\n## Findings\n\n### F1 (should) The approval stages have no names\n- Proof: the flow's two approval steps are both labelled "Approval" in the diff.\n`,
+        [join('pr', '.kiwi', 'runs', slug, 'security.md')]: `# Security: ${title}\n\n## Verdict\nNo findings\n\n## Fixes\n- None\n`,
+        [join('pr', '.kiwi', 'runs', slug, 'slop.md')]: `# Slop: ${title}\n\n## Verdict\nClean\n\n## Findings\n- None\n`,
       },
     };
     default: return { lines: codex(['Nothing to do in the demo.']), files: {} };
@@ -422,11 +510,14 @@ async function seedRuns(h, base) {
   const a = await h.createRun({ story: STORIES.laptops, title: 'Laptop refresh approvals' });
   await h.checkCrawlBrief(a.slug, { name: 'Alex Morgan' });
   write(a.slug, 'story', 'requirements.md', REQUIREMENTS('Laptop refresh approvals'));
+  write(a.slug, 'story', 'recon.md', RECON('Laptop refresh approvals'));
+  write(a.slug, 'story', 'domain.md', DOMAIN('Laptop refresh approvals'));
+  write(a.slug, 'story', 'decisions.md', DECISIONS('Laptop refresh approvals'));
   await h.saveAcceptance(a.slug, SAMPLE_ACCEPTANCE('Laptop refresh approvals').replace(/## Open questions[\s\S]*$/, '## Open questions\n'));
   await h.signOff(a.slug, { name: 'Alex Morgan' });
-  write(a.slug, 'dev', 'build.md', '# Build: Laptop refresh approvals\n\n- Flow: laptop refresh approval.\n');
+  write(a.slug, 'dev', 'build.md', '# Build: Laptop refresh approvals\n\n## Built\n\n- Flow: laptop refresh approval, with a second approval over the limit.\n');
   write(a.slug, 'acceptance', 'tests.md', '# Tests: Laptop refresh approvals\n\n| Criterion | Test |\n| --- | --- |\n| AC1 | ac1.now.ts |\n');
-  const qa = '# QA: Laptop refresh approvals\n\n## ATF\n- AC1 passed\n- AC2 passed\n- AC3 passed\n';
+  const qa = QA('Laptop refresh approvals');
   const merges = typeof h.mergeRun === 'function' && typeof h.recordPr === 'function';
   if (!merges) write(a.slug, 'dev', 'qa.md', qa);
   await commitRunFolder(h.ctx, a.slug, 'dev', 'Demo: build and QA');

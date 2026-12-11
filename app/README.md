@@ -54,7 +54,7 @@ The setup file isn't signed, so Windows SmartScreen may warn the first time; cho
 | New story | Paste a story or open a TASK.md, give it a title, and choose whether to search the web first. |
 | New scope | Give Stott a whole scope document (a BRD, runbook or statement of work), or a file of user stories (`## S1 …` headings, each "As a …, I want …, so that …"), instead of one story: drop or open a .md or .txt file, or paste it. It is saved as scope.md. Web research is off unless you tick "Search the web first"; then the run opens on its Crawl brief, written from your document. You can also drop the file anywhere on the window, from any screen, or use "Start from a scope" on Stories. It needs an engine (harness) whose createRun takes a scope; an older one says so. |
 | Stories | Every story, with its step (1 to 8) and the ones waiting for you. |
-| Story: Overview | What comes next, the run's files with a viewer, its branches, and the roles that have run. |
+| Story: Overview | What comes next; one pill each for what QA, the review, security, slop and the proof check say; what the last run of each role used; the run's files with a viewer (Markdown formatted, `diff.patch` file by file, the raw text a click away); its branches, and the roles that have run. |
 | Story: Crawl brief | Read and edit the brief, then confirm "Checked, nothing private". If a private detail is left in it, the harness refuses and says which. |
 | Story: Criteria and sign-off | Read each criterion as Given / When / Then, with its Definition, Fact, Requirement and Reach (whether a rule applies platform-wide or to the app only), answer the open questions, edit acceptance.md, and sign off. |
 | Story: Roles | The roles (web research, requirements, developer, the developer's test round, two testers, the merge, the fix rounds, reviewer, verifier). Start and stop each one, follow its output as a readable feed or in full, and see why a role can't start yet. A role that finished but whose changes weren't saved says why. Steps 4 to 8 are here too: merge and build, install the merged build, record the pull request, run the proof check and post the review. |
@@ -158,6 +158,21 @@ published with it. In demo mode they are in the demo's temporary folder.
 While a role runs, its lane says how long it has been running and when its last output came. An agent that prints
 little while it works (Gemini through agy says something only at its start and end) shows it is still going, and the
 lane counts the agent events it has no summary for; "Show everything" has them.
+
+### Reading the run's files
+
+Markdown files are shown formatted and `diff.patch` file by file, with a list to jump to each file, added and removed
+lines coloured, and long files cut at 1,500 lines until you ask for the rest. **Show the raw text** gives the file as
+it is. The text was written by agents, so it is only ever shown as text: the viewers (`renderer/markdown.js`) build
+elements from a fixed set of tags, never set `innerHTML`, and show a link as its words and its address rather than
+making it clickable. A test feeds them script tags, event handlers and `javascript:` links against a fake document
+that refuses HTML strings.
+
+The Overview's pills say what each file states: QA from `qa.md`'s acceptance test results, the review, security and
+slop from their verdict lines (read the way the harness reads them for the pull request comment), and the proof check
+from the run. A verdict whose words aren't plainly good or bad is shown as written, neither green nor red. The line
+under them adds up the last run of each role (a rerun overwrites its usage file); only Claude Code gives a price, so
+when other agents ran it says the story cost more than the priced part.
 
 ### Notifications
 
@@ -266,8 +281,9 @@ Demo mode uses the real harness with these parts faked (`src/demo.mjs`):
 - **Seeded stories.** There are four stories at different steps: one needs its crawl brief checked, one waits for a
   sign-off, one has web research off, and one is in testing. With a harness that has the merge step, the one in
   testing is merged, proved by tester-2, has a recorded pull request and the verifier's report (2 of 3), so the
-  verifier can run again. Its reviewer writes review.md, security.md and slop.md, so the proof check can run; `gh`
-  is faked, so posting the review reaches nothing.
+  verifier can run again. Its run files have the shapes the proof check reads, and its reviewer writes review.md,
+  security.md and slop.md, so the proof check passes and posting the review comes next; `gh` is faked, so posting
+  reaches nothing.
 
 The temporary folder has spaces in its name on purpose, to prove paths with spaces work. It is deleted when the app
 quits.

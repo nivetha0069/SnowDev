@@ -1,0 +1,103 @@
+// One line per review file for the Overview: QA, review, security and slop as the files state them, and the proof
+// check from the run itself. No DOM here, so the tests read it directly.
+//
+// A verdict is read the way the harness reads it for the pull request comment (verdictLine in harness/src/runs.mjs):
+// a "Verdict" heading and the line under it, else a "Verdict: ..." line, else the first line of text. Words are only
+// sorted into good, warn and bad when they say so plainly; anything else is shown as written, neither green nor red.
+
+/** The verdict line of a review file, or null. */
+export function verdictLine(text) {
+  const lines = String(text ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) return null;
+  const heading = lines.findIndex((l) => /^#+\s*verdict\s*$/i.test(l));
+  const line = (heading >= 0 && lines[heading + 1]) || lines.find((l) => /verdict\s*:/i.test(l)) || lines.find((l) => !l.startsWith('#')) || null;
+  return line ? line.replace(/^[#>*\-\s]+/, '').replace(/^\**verdict\**\s*:\s*\**/i, '').replace(/\*+$/, '').trim() || null : null;
+}
+
+const BAD = /\b(fail(ed|s)?|don'?t ship|do not ship|block(ed|er|s|ing)?|reject(ed)?|critical|high[- ]risk|unsafe|not ready)\b/i;
+const WARN = /\b(with (one |two |some |minor )?(fixes|changes|suggestions?|notes?)|ship with|conditional(ly)?|minor|medium|low[- ]risk|warn(ing)?s?|needs? (work|changes)|suggestions?)\b/i;
+const GOOD = /\b(pass(ed|es)?|ship|approve[ds]?|clean|no (findings|issues|problems)|nothing found|ok|safe|ready)\b/i;
+
+/** good, warn, bad or none, from a verdict line's own words. */
+export function kindOf(line) {
+  if (!line) return 'none';
+  if (BAD.test(line)) return 'bad';
+  if (WARN.test(line)) return 'warn';
+  if (GOOD.test(line)) return 'good';
+  return 'none';
+}
+
+/** qa.md's "## ATF" results: { passed, failed, other } counted from its lines. */
+export function qaResults(text) {
+  const body = (String(text ?? '').split(/^## ATF\s*$/m)[1] || '').split(/^## /m)[0];
+  const r = { passed: 0, failed: 0, other: 0 };
+  for (const l of body.split('\n').map((x) => x.trim()).filter((x) => /^[-*|]/.test(x) && /\bAC\d+\b/.test(x))) {
+    if (/\b(fail(ed|s)?|not run|unverified|skipped)\b/i.test(l)) r.failed++;
+    else if (/\bpass(ed|es)?\b/i.test(l)) r.passed++;
+    else r.other++;
+  }
+  return r;
+}
+
+/**
+ * The pills, in order: { id, label, file, kind, text }. texts holds the files that exist (name -> text); run gives
+ * the proof check. A file that isn't there has no pill.
+ */
+export function verdictPills(run, texts) {
+  const pills = [];
+  if (texts['qa.md'] != null) {
+    const q = qaResults(texts['qa.md']);
+    const total = q.passed + q.failed + q.other;
+    pills.push({
+      id: 'qa', label: 'QA', file: 'qa.md',
+      kind: !total ? 'none' : q.failed ? 'bad' : q.other ? 'warn' : 'good',
+      text: !total ? 'no acceptance test results' : `${q.passed} of ${total} acceptance tests passed`,
+    });
+  }
+  for (const [id, label, file] of [['review', 'Review', 'review.md'], ['security', 'Security', 'security.md'], ['slop', 'Slop', 'slop.md']]) {
+    if (texts[file] == null) continue;
+    const line = verdictLine(texts[file]);
+    pills.push({ id, label, file, kind: kindOf(line), text: line ? short(line) : 'no verdict in the file' });
+  }
+  if (run?.gate) {
+    pills.push({
+      id: 'gate', label: 'Proof check', file: run.files?.['gate.txt'] ? 'gate.txt' : null,
+      kind: run.gate.passed ? 'good' : 'bad',
+      text: run.gate.passed ? 'passed' : `failed, ${run.gate.problems} ${run.gate.problems === 1 ? 'problem' : 'problems'}`,
+    });
+  }
+  return pills;
+}
+
+const short = (s, n = 90) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/**
+ * What the story's roles have used, from the usage-<role>.json files. Each file holds a role's last run only (a rerun
+ * overwrites it; each fix round has its own), so this is the last run of each role, not everything ever spent. Only
+ * Claude Code gives a list price: the others are counted apart, never folded into a total.
+ */
+export function rollup(usages) {
+  const r = { runs: 0, ms: 0, tokens: 0, priced: 0, cost: 0, unpriced: 0, agents: new Set() };
+  for (const u of Object.values(usages || {})) {
+    if (!u || typeof u !== 'object') continue;
+    const t = u.usage || {};
+    r.runs++;
+    r.ms += Number(u.duration_ms) || 0;
+    r.tokens += (t.input_tokens || 0) + (t.cache_read_input_tokens || 0) + (t.cache_creation_input_tokens || 0) + (t.output_tokens || 0) + (t.thinking_tokens || 0);
+    if (typeof u.cost_usd === 'number') { r.priced++; r.cost += u.cost_usd; } else r.unpriced++;
+    if (u.agent) r.agents.add(u.agent);
+  }
+  return r;
+}
+
+/** The rollup in words, for the Overview. */
+export function rollupText(r) {
+  if (!r.runs) return null;
+  const mins = Math.round(r.ms / 60000);
+  const time = mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${Math.max(1, mins)} min`;
+  const tokens = r.tokens >= 1e6 ? `${(r.tokens / 1e6).toFixed(1)} million` : r.tokens.toLocaleString('en-GB');
+  const price = r.priced
+    ? `$${r.cost.toFixed(2)} at list price for the ${r.priced === 1 ? 'run that gives' : `${r.priced} runs that give`} one${r.unpriced ? `; ${r.unpriced === 1 ? 'one run has' : `${r.unpriced} runs have`} no price, so the story cost more than that` : ''}.`
+    : 'None of these runs gives a price.';
+  return `The last run of each role: ${r.runs} ${r.runs === 1 ? 'run' : 'runs'}, ${time} of agent time, ${tokens} tokens. ${price}`;
+}
