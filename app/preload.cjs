@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('snowdev', {
   startRole: (slug, role, opts) => unwrap(ipcRenderer.invoke('start-role', slug, role, opts || {})),
   roleAgents: () => call('roleAgents'),
   setRoleAgent: (role, agent) => call('setRoleAgent', role, agent),
+  setRunModel: (slug, role, model) => call('setRunModel', slug, role, model),
   sandboxesOf: (slug, opts) => call('sandboxesOf', String(slug), { check: Boolean(opts?.check) }),
   stopRole: (slug, role) => unwrap(ipcRenderer.invoke('stop-role', slug, role)),
   roleSessions: (slug) => unwrap(ipcRenderer.invoke('role-sessions', slug)),

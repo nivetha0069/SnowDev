@@ -77,7 +77,14 @@ test('demo mode: setup check, fix, a new story, the brief, the roles, sign-off a
   assert.ok(crawler.lines.some((l) => l.entries.some((e) => e.kind === 'feed' && /Reads a web page/.test(e.text))));
   assert.equal((await b.call('readRun', [run.slug])).value.stage, 'crawled');
 
+  // A model chosen for this run's requirements role: a Codex one is refused for Claude, Haiku reaches the command line.
+  assert.equal(b.features.models, true);
+  assert.equal((await b.call('setRunModel', [run.slug, 'requirements', 'gpt-6-sol'])).ok, true);
+  assert.equal((await b.startRole(run.slug, 'requirements')).code, 'MODEL_NOT_FOR_AGENT');
+  assert.deepEqual((await b.call('setRunModel', [run.slug, 'requirements', 'claude-haiku-5-5'])).value, { requirements: 'claude-haiku-5-5' });
   const requirements = await roleDone('requirements');
+  assert.ok(requirements.lines.some((l) => l.entries.some((e) => /The agent started \(claude-haiku-5-5\)/.test(e.text))));
+  assert.equal((await b.call('readRun', [run.slug])).value.roles.requirements.model, 'claude-haiku-5-5');
   assert.equal(requirements.status, 'finished', JSON.stringify(requirements.error));
   const acc = (await b.call('readAcceptance', [run.slug])).value;
   assert.equal(acc.criteria.length, 3);

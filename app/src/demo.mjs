@@ -365,7 +365,7 @@ function fakeSbx({ settings, delay }) {
     return { role: null, slug: null };
   }
 
-  async function agent(name, opts) {
+  async function agent(name, opts, model = null) {
     const { role, slug } = runOf(name);
     if (!slug) return fail(`demo: no run for sandbox ${name}`);
     const root = join(settings().worktrees, slug);
@@ -381,7 +381,8 @@ function fakeSbx({ settings, delay }) {
       for (const o of lines) {
         await new Promise((r) => { wake = r; setTimeout(r, delay); });
         if (killed) return { code: 137, stdout: '', stderr: 'stopped' };
-        opts.onLine?.(JSON.stringify(o));
+        // A Claude run says its model on its first line: the one asked for, else the script's.
+        opts.onLine?.(JSON.stringify(model && o.type === 'system' && o.subtype === 'init' ? { ...o, model } : o));
       }
       for (const [rel, text] of Object.entries(files)) {
         mkdirSync(dirname(join(root, rel)), { recursive: true });
@@ -422,7 +423,9 @@ function fakeSbx({ settings, delay }) {
       // An agent run: sbx exec -w <folder> [-e ...] <sandbox> <agent command>.
       if (b === '-w') {
         const name = args.find((x, i) => i > 0 && sandboxes.has(x));
-        return agent(name, opts);
+        // The model on the command line (claude --model, codex -m), so the feed shows the one the run chose.
+        const at = args.findIndex((x) => x === '--model' || x === '-m');
+        return agent(name, opts, at > 0 ? args[at + 1] : null);
       }
       const name = b === '-u' ? args[3] : b;
       const tool = args[2] || '';

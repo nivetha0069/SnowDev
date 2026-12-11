@@ -102,6 +102,27 @@ Gemini and Muse log no price, so their `cost_usd` is null). Gemini's thinking to
 apart, so the line names them. The developer's test round writes the developer's file, so only the
 developer's lane shows it. Harnesses that write no usage files show no usage line.
 
+### Which model runs each role, per story
+
+On harnesses that have `setRunModel`, each lane also has a **Model** picker under its agent picker. The choice is for
+this story only, saved in the run (`setRunModel(slug, role, model)`, read back as `readRun(slug).models`).
+**Role default** puts it back: that is the role's own model on its usual agent (Sonnet 5.5 for the instance check),
+else the agent's own default. The list comes from the harness (`roleAgents().about[agent].models`), so Stott names no
+model of its own:
+
+- **Claude Code:** Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.2, passed as `claude --model`.
+- **Codex:** the models `codex debug models` lists as visible, passed as `codex exec -m`. They come from the Codex
+  CLI on this computer, not the sandbox's, so each is marked **not run yet**.
+- **Gemini 4 Neon and Muse Wonder:** no choice. agy always runs `gemini-4-neon-high`, and Muse uses the model set in
+  its own settings. The picker is disabled and says so.
+
+The developer's test and fix rounds use the developer's choice, so the test-round lane has no picker. A choice the
+lane's agent doesn't offer (Opus chosen, then the role switched to Codex) stays in the list, marked as not on that
+agent, and **Start** is refused with **The chosen model doesn't suit this agent** until you change one or the other.
+A Claude Code run's first feed line names the model it started on. Usage files from harnesses that record it carry
+`model_requested`, so the lane's usage line names the model (for example "Last run on Claude Code (Haiku 5.5)"), and
+the Overview's usage total adds a **By model** breakdown with the price of each where the agent gives one.
+
 ### The instance check
 
 On harnesses that have it, a story with web research starts with the **Instance check** (Claude Code on Sonnet 5.5).

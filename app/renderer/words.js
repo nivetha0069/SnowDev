@@ -19,7 +19,7 @@ export const stageIndex = (stage) => (stage === 'gated' ? STAGES.length - 1 : ST
 export const stageLabel = (stage) => (stage === 'gated' ? 'Proof check failed' : STAGES.find((s) => s.id === stage)?.label || stage);
 
 export const ROLE_INFO = {
-  'instance-check': { name: 'Instance check', mark: 'IC', agent: 'Claude Code', model: 'Sonnet 5.5', purpose: 'Reads the instance\'s release and installed ServiceNow products (reads only), picks the ones this story needs, and puts them in the crawl brief.' },
+  'instance-check': { name: 'Instance check', mark: 'IC', agent: 'Claude Code', purpose: 'Reads the instance\'s release and installed ServiceNow products (reads only), picks the ones this story needs, and puts them in the crawl brief.' },
   crawler: { name: 'Web research', mark: 'WR', agent: 'Claude Code', purpose: 'Reads the pages in the crawl brief and related rules, and writes requirements with their sources.' },
   requirements: { name: 'Requirements', mark: 'RQ', agent: 'Claude Code', purpose: 'Reads the instance, settles each requirement, and writes the acceptance criteria.' },
   developer: { name: 'Developer', mark: 'DV', agent: 'Claude Code', purpose: 'Builds the story on its own branch, to the signed-off criteria.' },
@@ -90,6 +90,7 @@ export const STATUS = {
 
 /** What a refusal means and where to go about it. */
 export const REFUSALS = {
+  MODEL_NOT_FOR_AGENT: { title: 'The chosen model doesn\'t suit this agent' },
   NO_INSTANCE_CHECK: { title: 'Run the instance check first', text: 'The crawler waits for the instance check: it puts the instance\'s release and installed products in the crawl brief, so the crawler reads the docs for the right release.' },
   PRODUCTION: { title: 'This is a production instance', text: 'The instance says glide.installation.production=true, so the instance check reads nothing from it. Stott only works against a development instance: point the settings at one, or set the property to false on a development instance, then start the instance check again.' },
   INSTANCE_UNREACHABLE: { title: 'The instance could not be reached' },

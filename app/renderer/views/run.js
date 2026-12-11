@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { h, msg, size, title, when } from '../dom.js';
 import { go } from '../nav.js';
 import { state } from '../state.js';
-import { installState, pastText, tabBoard } from './board.js';
+import { installState, modelLabel, pastText, tabBoard } from './board.js';
 import { tabBrief } from './brief.js';
 import { afterBuild } from '../steps.js';
 import { renderDiff, renderMarkdown } from '../markdown.js';
@@ -261,8 +261,9 @@ export async function tabOverview(body, ctx, route) {
   if (usageFiles.length) {
     const line = h('p.small.rollup', { id: 'rollup' });
     body.append(line);
-    Promise.all(usageFiles.map((f) => api.readRunFile(run.slug, f).then((t) => [f, JSON.parse(t)], () => [f, null]))).then((pairs) => {
-      line.textContent = rollupText(rollup(Object.fromEntries(pairs.filter(([, u]) => u)))) || '';
+    const agents = state.info?.features?.agents ? api.roleAgents().catch(() => null) : Promise.resolve(null);
+    Promise.all([agents, ...usageFiles.map((f) => api.readRunFile(run.slug, f).then((t) => [f, JSON.parse(t)], () => [f, null]))]).then(([ra, ...pairs]) => {
+      line.textContent = rollupText(rollup(Object.fromEntries(pairs.filter(([, u]) => u))), (id) => modelLabel(ra, id)) || '';
     });
   }
 

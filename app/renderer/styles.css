@@ -781,7 +781,7 @@ h1 .accent { color: var(--mandarin-deep); }
 .agent[data-agent="codex"] .agent-logo { --mark: url("img/openai.svg"); }
 .agent[data-agent="claude"] .agent-logo { --mark: url("img/claude.svg"); }
 .agent-picker { display: inline-flex; align-items: center; gap: 8px; }
-.agent-pick { font: inherit; font-size: 13px; font-weight: 600; padding: 7px 10px; border-radius: 10px; border: 2px solid var(--line-2); background: var(--surface-2); color: var(--ink); }
+.agent-pick, .model-pick { font: inherit; font-size: 13px; font-weight: 600; padding: 7px 10px; border-radius: 10px; border: 2px solid var(--line-2); background: var(--surface-2); color: var(--ink); }
 .agent-list { display: grid; gap: 10px; margin-top: 12px; }
 .agent-line { display: grid; grid-template-columns: 220px 220px auto; align-items: center; gap: 12px; }
 

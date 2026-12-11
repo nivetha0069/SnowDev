@@ -189,6 +189,16 @@ test('verdicts are read the way the harness reads them, and only plain words are
   assert.equal(pills[2].text, 'no verdict in the file');
 });
 
+test('the usage rollup names the models asked for, when the harness records them', () => {
+  const r = rollup({ a: { agent: 'claude', model_requested: 'claude-opus-5-5', cost_usd: 2.5, duration_ms: 60000, usage: {} },
+    b: { agent: 'claude', model_requested: 'claude-opus-5-5', cost_usd: 1.0, duration_ms: 60000, usage: {} },
+    c: { agent: 'codex', model_requested: null, cost_usd: null, duration_ms: 60000, usage: {} } });
+  const text = rollupText(r, (id) => ({ 'claude-opus-5-5': 'Opus 5.5' })[id] || id);
+  assert.match(text, /By model: Opus 5\.5 2 runs \(\$3\.50\), the agent's default 1 run\./);
+  // Older usage files have no model_requested: no breakdown.
+  assert.doesNotMatch(rollupText(rollup({ a: { agent: 'claude', cost_usd: 1, duration_ms: 1, usage: {} } })), /By model/);
+});
+
 test('the usage rollup never presents a partial price as the whole', () => {
   const r = rollup({
     developer: { agent: 'claude', usage: { input_tokens: 1000, output_tokens: 500 }, cost_usd: 1.5, duration_ms: 600_000 },

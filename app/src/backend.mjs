@@ -41,7 +41,7 @@ const USES = {
 const CALLS = [
   'loadSettings', 'saveSettings', 'checkSetup', 'applyFix', 'createRun', 'listRuns', 'readRun', 'readRunFile',
   'checkCrawlBrief', 'readAcceptance', 'saveAcceptance', 'signOff', 'recordInstall', 'roleAgents', 'setRoleAgent',
-  'sandboxesOf', 'recordPr', 'runGate', 'allowRound',
+  'sandboxesOf', 'recordPr', 'runGate', 'allowRound', 'setRunModel',
 ];
 // postReview isn't here: it posts a public comment, so it has its own entry (postReview below), which checks that the
 // pull request the person confirmed is the one the run has.
@@ -114,6 +114,8 @@ export async function createBackend({ demo = false, send = () => {}, demoOptions
     // The instance check (the instance's release and products, before the crawler): harnesses whose roleAgents
     // lists it. An older one would refuse it as an unknown role, and its crawler doesn't wait for it.
     instanceCheck: false,
+    // A model chosen per run for each role (setRunModel), from the models the harness offers per agent.
+    models: typeof harness.setRunModel === 'function',
   };
   if (features.agents) {
     try {

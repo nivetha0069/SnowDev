@@ -327,8 +327,17 @@ export async function loadUsage(board) {
 
 export const thousands = (n) => Number(n || 0).toLocaleString('en-GB');
 
-/** One line for a lane: who ran it, how long, the tokens, and the list price or "no price". */
-export function usageText(u) {
+/** A model's name from the harness's list (roleAgents().about[agent].models), else its id. */
+export function modelLabel(ra, id) {
+  for (const a of Object.values(ra?.about || {})) {
+    const m = (a.models || []).find((x) => x.id === id);
+    if (m) return m.label;
+  }
+  return id;
+}
+
+/** One line for a lane: who ran it, on which model, how long, the tokens, and the list price or "no price". */
+export function usageText(u, label = (id) => id) {
   const t = u.usage || {};
   // Claude counts cache reads and writes apart from input_tokens; Codex's input_tokens already include its cache.
   const tokensIn = (t.input_tokens || 0) + (t.cache_read_input_tokens || 0) + (t.cache_creation_input_tokens || 0);
@@ -342,7 +351,8 @@ export function usageText(u) {
     t.cache_read_tokens ? `${thousands(t.cache_read_tokens)} read from cache` : null,
     typeof u.cost_usd === 'number' ? `$${u.cost_usd.toFixed(2)} at list price` : 'no price',
   ].filter(Boolean);
-  return `Last run${u.agent ? ` on ${agentName(u.agent)}` : ''}: ${bits.join(', ')}`;
+  const model = u.model_requested ? ` (${label(u.model_requested)})` : '';
+  return `Last run${u.agent ? ` on ${agentName(u.agent)}${model}` : ''}: ${bits.join(', ')}`;
 }
 
 export function laneStatus(board, lane) {
@@ -449,6 +459,30 @@ export function drawLane(board, lane) {
         ? h('button.link.small', { type: 'button', 'data-action': 'agent-default', onclick: () => set(agents.default) }, `Back to ${agentName(agents.default)}`) : null);
     select.id = `lane-agent-${lane.role}`;
   }
+  // The model for this role in this story (setRunModel): the agent's models from the harness, or the role's default.
+  // The developer's test and fix rounds use the developer's choice, so only the developer's lane has the picker.
+  let modelPicker = null;
+  if (state.info?.features?.models && canSwitch && !host && !round) {
+    const role = harnessRole(lane.role);
+    const offered = board.agents.about?.[agents.current]?.models || [];
+    const chosen = board.run.models?.[role] || null;
+    const roleModel = agents.current === agents.default ? board.agents.roles?.[role]?.model : null;
+    const options = [h('option', { value: '', selected: chosen ? null : true }, `Role default (${roleModel ? modelLabel(board.agents, roleModel) : `${agentName(agents.current)}'s own`})`),
+      ...offered.map((m) => h('option', { value: m.id, selected: m.id === chosen ? true : null }, `${m.label}${m.proven === false ? ', not run yet' : ''}`))];
+    // A choice the current agent doesn't offer stays visible, so the refusal it causes has an explanation.
+    if (chosen && !offered.some((m) => m.id === chosen)) options.push(h('option', { value: chosen, selected: true }, `${modelLabel(board.agents, chosen)} (not on ${agentName(agents.current)})`));
+    const sel = h('select.model-pick', { id: `lane-model-${lane.role}`, 'aria-label': `Model for ${info.name} in this story`, disabled: live || (!offered.length && !chosen) ? true : null }, options);
+    sel.addEventListener('change', async () => {
+      try {
+        board.run.models = await api.setRunModel(board.slug, role, sel.value || null);
+        toast(sel.value ? `${info.name} runs on ${modelLabel(board.agents, sel.value)} in this story.` : `${info.name} is back on its default model.`);
+      } catch (e) { toast(e.message, 'bad'); }
+      if (lane.refusal?.code === 'MODEL_NOT_FOR_AGENT') lane.refusal = null;
+      for (const l of Object.values(board.lanes)) drawLane(board, l);
+    });
+    modelPicker = h('span.agent-picker.model-picker', h('label.muted.small', { for: `lane-model-${lane.role}` }, 'Model'), sel,
+      !offered.length ? h('span.muted.small', `${agentName(agents.current)} runs on its own model here`) : null);
+  }
   const stop = live && !host ? actionButton('Stop', 'Stopping…', 'danger', async () => {
     try { await api.stopRole(board.slug, lane.role); } catch (e) { lane.refusal = e; drawLane(board, lane); }
   }, { disabled: s.status === 'stopping', 'data-action': 'stop' }) : null;
@@ -554,8 +588,8 @@ export function drawLane(board, lane) {
       host ? h('div.agent-row', h('span.agent.host', 'Runs on this computer')) : h('div.agent-row',
         h('span.agent', { 'data-agent': live ? ranOn : agents.current }, h('span.agent-logo', { 'aria-hidden': 'true' }),
           live ? `Running on ${agentName(ranOn)}` : `Runs ${agentName(agents.current)}`),
-        picker),
-      used && !live ? h('p.usage', { 'data-usage': lane.role }, usageText(used)) : null,
+        picker, modelPicker),
+      used && !live ? h('p.usage', { 'data-usage': lane.role }, usageText(used, (id) => modelLabel(board.agents, id))) : null,
       h('div.btn-row', start, stop)),
     h('div.lane-body', parts, lines.length ? h('div.lane-foot',
       h('span.quiet', `${lines.length} lines of output`),

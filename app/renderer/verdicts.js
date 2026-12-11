@@ -86,7 +86,7 @@ const short = (s, n = 90) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
  * Claude Code gives a list price: the others are counted apart, never folded into a total.
  */
 export function rollup(usages) {
-  const r = { runs: 0, ms: 0, tokens: 0, priced: 0, cost: 0, unpriced: 0, agents: new Set() };
+  const r = { runs: 0, ms: 0, tokens: 0, priced: 0, cost: 0, unpriced: 0, agents: new Set(), models: new Map() };
   for (const u of Object.values(usages || {})) {
     if (!u || typeof u !== 'object') continue;
     const t = u.usage || {};
@@ -95,12 +95,20 @@ export function rollup(usages) {
     r.tokens += (t.input_tokens || 0) + (t.cache_read_input_tokens || 0) + (t.cache_creation_input_tokens || 0) + (t.output_tokens || 0) + (t.thinking_tokens || 0);
     if (typeof u.cost_usd === 'number') { r.priced++; r.cost += u.cost_usd; } else r.unpriced++;
     if (u.agent) r.agents.add(u.agent);
+    // The model asked for, from harnesses that record it (model_requested; null is the agent's own default).
+    if ('model_requested' in u) {
+      const k = u.model_requested || null;
+      const m = r.models.get(k) || { runs: 0, cost: 0, priced: 0 };
+      m.runs++;
+      if (typeof u.cost_usd === 'number') { m.priced++; m.cost += u.cost_usd; }
+      r.models.set(k, m);
+    }
   }
   return r;
 }
 
-/** The rollup in words, for the Overview. */
-export function rollupText(r) {
+/** The rollup in words, for the Overview. label(id) names a model; the agent's own default has no name to give. */
+export function rollupText(r, label = (id) => id) {
   if (!r.runs) return null;
   const mins = Math.round(r.ms / 60000);
   const time = mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${Math.max(1, mins)} min`;
@@ -108,5 +116,8 @@ export function rollupText(r) {
   const price = r.priced
     ? `$${r.cost.toFixed(2)} at list price for the ${r.priced === 1 ? 'run that gives' : `${r.priced} runs that give`} one${r.unpriced ? `; ${r.unpriced === 1 ? 'one run has' : `${r.unpriced} runs have`} no price, so the story cost more than that` : ''}.`
     : 'None of these runs gives a price.';
-  return `The last run of each role: ${r.runs} ${r.runs === 1 ? 'run' : 'runs'}, ${time} of agent time, ${tokens} tokens. ${price}`;
+  const byModel = r.models?.size
+    ? ` By model: ${[...r.models].map(([id, m]) => `${id ? label(id) : 'the agent\'s default'} ${m.runs} ${m.runs === 1 ? 'run' : 'runs'}${m.priced ? ` ($${m.cost.toFixed(2)}${m.priced < m.runs ? ' for the priced ones' : ''})` : ''}`).join(', ')}.`
+    : '';
+  return `The last run of each role: ${r.runs} ${r.runs === 1 ? 'run' : 'runs'}, ${time} of agent time, ${tokens} tokens. ${price}${byModel}`;
 }
