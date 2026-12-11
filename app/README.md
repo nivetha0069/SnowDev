@@ -178,18 +178,13 @@ Both themes use deep purple, black and white, with acid lime for what needs you 
 headings and numbers, flat colour with a coarse sand grain over it, solid cards and flat violet hero cards, like a
 year-in-review poster. Nothing glows or blurs.
 
-Behind every screen, across the whole window, is ink in water in Barbie pink, acid lime and flame orange
-(`renderer/flow.js`): a small fluid simulation on the graphics card. A plume of orange keeps pouring in at the top and
-winds down through the middle, a slow current keeps it all turning, and now and then a fresh drop of ink lands. The
-cursor pushes the water and pours ink into it, denser the faster it moves, and a click drops a bright burst. The ink
-is kept deep in the dark theme and pale in the light one, and text standing straight on it has a soft halo in the page
-colour, so every screen stays readable. It draws 60 times a second while the cursor is busy (about 11% of a core), 30
-at rest (about 6%), 15 while another window has the focus, and nothing while the window is minimised. Without WebGL2
-the background stays plain.
+Nothing moves behind the screens: the background is the plain page colour under a still grain, so an idle Stott
+uses next to no processor. (An animated ink background was tried and taken out: it kept a core busy while a build
+was running.)
 
 Story rows lean towards the cursor on a hard ledge (`renderer/pointer.js`). A running role has a mandarin strip
 marching along the top of its lane, and a lane that changes state gives a small bounce. With reduced motion turned on
-in Windows the ink settles into one still picture and nothing animates.
+in Windows nothing animates.
 
 The dark theme is the default; the
 light one is white with deep purple. Choose one under Settings, Appearance, or choose "Same as Windows" to follow
