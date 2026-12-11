@@ -5,8 +5,9 @@ import { go } from '../nav.js';
 import { state } from '../state.js';
 import { installState, pastText, tabBoard } from './board.js';
 import { tabBrief } from './brief.js';
+import { afterBuild } from '../steps.js';
 import { tabCriteria } from './criteria.js';
-import { ROLE_INFO, STAGES, TREE_NAMES, agentName, stageIndex, stageInfo, stageLabel } from '../words.js';
+import { ROLE_INFO, STAGES, TREE_NAMES, agentName, roleName, stageIndex, stageInfo, stageLabel } from '../words.js';
 
 export function miniSteps(stage) {
   const at = stageIndex(stage);
@@ -124,15 +125,40 @@ export function nextStep(ctx) {
     case 'crawled': return ['Start the requirements role', 'The web research is done. The requirements role reads it with the instance and writes the acceptance criteria.', to('board', 'Open Roles')];
     case 'criteria': return ['Read the criteria and sign off', 'Answer the open questions, change what is wrong, then sign off. Nothing is built before that.', to('criteria', 'Open the criteria')];
     case 'signed-off': return ['Start the developer and the tester', 'They work at the same time on separate branches. The tester writes tests from the criteria without seeing the build.', to('board', 'Open Roles')];
-    case 'building': if (installState(run).needed) return ['Install the build, then run the test round', 'The developer built the story but can\'t install it from its sandbox. Install it from this computer, tell Stott, then start the developer\'s test round.', to('board', 'Open Roles')];
-      return ['Building and writing tests', 'When both have finished, the harness merges the branches and opens the pull request. That step is not in the app yet.', to('board', 'Open Roles')];
-    case 'testing': return ['Testing', 'The tester is proving the build. The reviewer goes next.', to('board', 'Open Roles')];
-    case 'reviewing': return ['Reviewing', 'The reviewer is checking the build. Then the proof check runs.', to('board', 'Open Roles')];
-    case 'gated': return ['The proof check found problems', 'Open gate.txt below to see what is missing. A developer fix round goes next.', null];
-    case 'done': return ['Ready for review', 'Everything passed. A person can now review the pull request and merge it.', null];
+    case 'building': case 'testing': case 'reviewing': case 'gated': case 'done': {
+      if (installState(run).needed) return ['Install the build, then run the test round', 'The developer built the story but can\'t install it from its sandbox. Install it from this computer, tell Stott, then start the developer\'s test round.', to('board', 'Open Roles')];
+      const f = state.info?.features || {};
+      // A harness without steps 4 to 8: they run from its command line.
+      if (!f.steps) return OLD_STEPS[run.stage](run, to);
+      const file = (name, label) => h('button.btn.primary', { type: 'button', onclick: () => go({ name: 'run', slug: run.slug, tab: 'overview', file: name }) }, label);
+      const roles = to('board', 'Open Roles');
+      switch (afterBuild(run, { postReview: Boolean(f.postReview) }).step) {
+        case 'building': return ['Building and writing tests', 'The developer and tester 1 work at the same time on separate branches. When both have finished, merge their branches on the Roles tab.', roles];
+        case 'merge': return ['Merge the two branches', 'The developer and tester 1 have finished. Merge their branches into the pull request branch and build it, on the Roles tab. It runs on this computer.', roles];
+        case 'merge-again': return ['Merge again', 'There is work since the last merge: a fix round or a new build. Merge again, so the pull request branch has it.', roles];
+        case 'install-pr': return ['Install the merged build', 'Install the pull request branch on the instance from this computer, tell Stott on the Roles tab, then start tester 2.', roles];
+        case 'tester-2': return ['Start tester 2', 'Tester 2 runs the acceptance tests against the merged build and writes qa.md.', roles];
+        case 'record-pr': return ['Open the pull request', 'Push the pull request branch, open a pull request from it, and record its link on the Roles tab. If tester 2\'s qa.md lists failures, run the fix rounds and merge again first.', roles];
+        case 'record-pr-again': return ['Record the pull request again', 'The branch was merged again after the pull request was recorded. Push it, then record the pull request again, so the reviewer reads the current diff.', roles];
+        case 'reviewer': return ['Start the reviewer', 'The reviewer reads the pull request and checks security and quality, on a different model from the developer.', roles];
+        case 'gate': return ['Run the proof check', 'The reviewer has written review.md. Run the proof check on the Roles tab: it writes gate.txt.', roles];
+        case 'gated': return ['The proof check found problems', 'gate.txt lists what is missing. Run the fix rounds on the Roles tab, merge again, and take the story through the steps after it.', run.files?.['gate.txt'] ? file('gate.txt', 'Read gate.txt') : roles];
+        case 'post-review': return ['Post the review on the pull request', 'Everything passed. Post the reviewer\'s verdicts as a comment on the pull request, from the Roles tab. Then a person reviews the pull request and merges it.', roles];
+        default: return ['Ready for review', 'Everything passed. A person can now review the pull request and merge it.', null];
+      }
+    }
     default: return [stageLabel(run.stage), '', null];
   }
 }
+
+/** Steps 4 to 8 with a harness that can't run them from the app: they run from its command line. */
+const OLD_STEPS = {
+  building: (run, to) => ['Building and writing tests', `When both have finished, merge their branches from the command line: node harness/cli.mjs merge ${run.slug}.`, to('board', 'Open Roles')],
+  testing: (run, to) => ['Testing', 'The tester is proving the build. The reviewer goes next.', to('board', 'Open Roles')],
+  reviewing: (run, to) => ['Reviewing', 'The reviewer is checking the build. Then the proof check runs.', to('board', 'Open Roles')],
+  gated: () => ['The proof check found problems', 'Open gate.txt below to see what is missing. A developer fix round goes next.', null],
+  done: () => ['Ready for review', 'Everything passed. A person can now review the pull request and merge it.', null],
+};
 
 export async function tabOverview(body, ctx, route) {
   const { run } = ctx;
@@ -195,7 +221,7 @@ export async function tabOverview(body, ctx, route) {
         Object.entries(run.branches).map(([k, v]) => [h('dt', k === 'story' ? 'Story' : k === 'dev' ? 'Developer' : k === 'acceptance' ? 'Tester' : k), h('dd.mono', v)]),
         h('dt', 'Run folder'), h('dd.path', run.dir))),
       Object.keys(run.roles).length ? h('div.card', h('h2', 'Roles that have run'), h('dl.kv', Object.entries(run.roles).map(([role, r]) => [
-        h('dt', ROLE_INFO[role]?.name || role),
+        h('dt', roleName(role)),
         h('dd', pastText(r)),
       ]))) : null),
     viewer,

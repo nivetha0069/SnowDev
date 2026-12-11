@@ -91,6 +91,24 @@ export async function viewSettings(page) {
     h('p.muted.small', 'Dark is black with deep purple; light is white with deep purple. "Same as Windows" follows the colour mode in Windows settings.'),
     themeStatus));
 
+  // Windows notifications for a role that ends while Stott is in the background (main.mjs).
+  const notify = h('input', { type: 'checkbox', checked: info.notifications !== false, id: 'notify-toggle' });
+  const notifyStatus = h('div');
+  notify.addEventListener('change', async () => {
+    notifyStatus.replaceChildren();
+    try { state.info.notifications = await api.setNotifications(notify.checked); } catch (e) {
+      notify.checked = !notify.checked;
+      notifyStatus.replaceChildren(msg('bad', null, e.message));
+    }
+  });
+  page.append(h('div.card',
+    h('h2', 'While Stott is in the background'),
+    h('label.toggle', { for: 'notify-toggle' }, notify, h('span',
+      h('strong', 'Tell me when a role finishes or needs me'),
+      h('span.field-help', 'A Windows notification when a role or the merge ends while Stott isn\'t the window in front. Clicking it opens the story\'s Roles tab. The taskbar button shows a moving bar while anything runs, and turns red when something ends badly, either way.'))),
+    notifyStatus));
+  if (info.notifyBlocked) notifyStatus.replaceChildren(msg('note', 'Windows has notifications turned off', 'A notification Stott sent was held back by Windows\' own settings. Turn notifications on in Windows Settings, System, Notifications, if you want them. The taskbar button still shows progress.'));
+
   const toggle = h('input', { type: 'checkbox', checked: info.demo, disabled: info.demoForced, id: 'demo-toggle' });
   const demoStatus = h('div');
   toggle.addEventListener('change', async () => {

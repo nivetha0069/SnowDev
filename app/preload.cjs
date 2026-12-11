@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('snowdev', {
   info: () => unwrap(ipcRenderer.invoke('info')),
   setDemo: (on) => unwrap(ipcRenderer.invoke('set-demo', Boolean(on))),
   setTheme: (theme) => unwrap(ipcRenderer.invoke('set-theme', String(theme))),
+  setNotifications: (on) => unwrap(ipcRenderer.invoke('set-notifications', Boolean(on))),
 
   loadSettings: () => call('loadSettings'),
   saveSettings: (partial) => call('saveSettings', partial),
@@ -25,6 +26,11 @@ contextBridge.exposeInMainWorld('snowdev', {
   saveAcceptance: (slug, text) => call('saveAcceptance', slug, text),
   signOff: (slug, opts) => call('signOff', slug, opts),
   recordInstall: (slug, opts) => call('recordInstall', slug, opts),
+  recordPr: (slug, opts) => call('recordPr', slug, opts),
+  runGate: (slug) => call('runGate', slug),
+  allowRound: (slug, opts) => call('allowRound', slug, opts),
+  // A public comment on the pull request: url is the one the person confirmed.
+  postReview: (slug, url) => unwrap(ipcRenderer.invoke('post-review', String(slug), String(url))),
 
   startRole: (slug, role, opts) => unwrap(ipcRenderer.invoke('start-role', slug, role, opts || {})),
   roleAgents: () => call('roleAgents'),
@@ -36,6 +42,13 @@ contextBridge.exposeInMainWorld('snowdev', {
     const listener = (_e, payload) => fn(payload);
     ipcRenderer.on('role', listener);
     return () => ipcRenderer.removeListener('role', listener);
+  },
+
+  // A notification was clicked: open that story.
+  onOpenRun: (fn) => {
+    const listener = (_e, payload) => fn(payload);
+    ipcRenderer.on('open-run', listener);
+    return () => ipcRenderer.removeListener('open-run', listener);
   },
 
   pickFolder: (opts) => unwrap(ipcRenderer.invoke('pick-folder', opts || {})),

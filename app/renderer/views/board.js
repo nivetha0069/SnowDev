@@ -5,6 +5,7 @@ import { go, navItems } from '../nav.js';
 import { state } from '../state.js';
 import { runInTerminal, termPanel, terminalAt } from '../terminal.js';
 import { stepLine } from './run.js';
+import { afterBuild, fixResults, fixRoundsOf, lastInstallOf, pastOf } from '../steps.js';
 import { CHECKERS, REFUSALS, ROLES, ROLE_INFO, SETUP_PROBLEMS, STATUS, USUAL_AGENT, agentName, agentOption, harnessRole } from '../words.js';
 
 export async function tabBoard(body, ctx) {
@@ -13,15 +14,19 @@ export async function tabBoard(body, ctx) {
   // A terminal of your own in the run folder, for what the roles can't do for you: sbx mcp auth, codex login, now-sdk install.
   body.append(termPanel(run));
   const sessions = await api.roleSessions(run.slug);
-  const board = { slug: run.slug, run, lanes: {}, installSlot: h('div.install-slot'), agents: null, usage: {} };
+  const board = { slug: run.slug, run, lanes: {}, installSlot: h('div.install-slot'), stepsSlot: h('div.steps-slot'), agents: null, usage: {} };
   if (state.info?.features?.agents) board.agents = await api.roleAgents().catch(() => null);
   await loadUsage(board);
-  body.append(board.installSlot);
+  body.append(board.installSlot, board.stepsSlot);
   drawInstall(board);
+  drawSteps(board);
   const grid = h('div.board');
   for (const role of ROLES) {
     if (role === 'developer:test' && !state.info?.features?.installs) continue;
     if (role === 'verifier' && !state.info?.features?.verifier) continue;
+    if (role === 'merge' && !state.info?.features?.steps) continue;
+    // The fix rounds come after tester 2 has written qa.md on the merged branch.
+    if (ROLE_INFO[role].fix && !(state.info?.features?.fixRounds && (run.files?.['qa.md']?.where === 'pr' || fixResults(run, role).length))) continue;
     const lane = { role, session: sessions[role], refusal: null, raw: false, el: h('div.lane', { 'data-role': role }) };
     board.lanes[role] = lane;
     drawLane(board, lane);
@@ -35,6 +40,7 @@ export async function tabBoard(body, ctx) {
 export function redrawBoard(board) {
   document.querySelector('ol.steps')?.replaceWith(stepLine(board.run));
   drawInstall(board);
+  drawSteps(board);
   for (const l of Object.values(board.lanes)) { l.refusal = null; drawLane(board, l); }
 }
 
@@ -46,7 +52,7 @@ export function redrawBoard(board) {
 export function installState(run) {
   const results = ['developer', 'developer:test'].map((k) => run.roles?.[k]).filter(Boolean);
   const latest = results.sort((a, b) => String(a.finished).localeCompare(String(b.finished))).at(-1) || null;
-  const last = (run.installs || []).at(-1) || null;
+  const last = lastInstallOf(run, 'dev');
   const pending = Boolean(latest?.needsInstall && latest.code === 0 && !latest.problems?.length);
   const needed = pending && !(last && last.at >= latest.finished);
   const test = run.roles?.['developer:test'];
@@ -55,11 +61,13 @@ export function installState(run) {
   return { needed, testNext, last };
 }
 
-/** The developer's worktree: a sibling of the story worktree that holds the run folder (<root>/story/.kiwi/runs/<slug>). */
-export function devDir(run) {
+/** One of the story's worktrees ('dev', 'acceptance', 'pr'): siblings of the story worktree that holds the run folder
+ *  (<root>/story/.kiwi/runs/<slug>). */
+export function treeDir(run, tree) {
   const m = String(run.dir || '').match(/^(.*)([\\/])story[\\/]\.kiwi[\\/]runs[\\/][^\\/]+[\\/]?$/);
-  return m ? `${m[1]}${m[2]}dev` : null;
+  return m ? `${m[1]}${m[2]}${tree}` : null;
 }
+export const devDir = (run) => treeDir(run, 'dev');
 
 export function drawInstall(board) {
   const { run } = board;
@@ -68,8 +76,23 @@ export function drawInstall(board) {
     board.installSlot.replaceChildren(msg('good', 'Installed', `${st.last.by} installed commit ${st.last.commit.slice(0, 8)} ${when(st.last.at)}. Start the developer's test round below.`));
     return;
   }
-  if (!st.needed) { board.installSlot.replaceChildren(); return; }
-  const dir = devDir(run);
+  if (st.needed) {
+    board.installSlot.replaceChildren(installCard(board, 'dev', 'Install the build on the instance',
+      'The developer changed the app but can\'t install it from its sandbox: an account with MFA has to install from this computer. Run this in a terminal, then tell Stott you have done it.'));
+    return;
+  }
+  if (state.info?.features?.steps && afterBuild(run).step === 'install-pr') {
+    board.installSlot.replaceChildren(installCard(board, 'pr', 'Install the merged build on the instance',
+      'Tester 2 proves the merged build, so the pull request branch has to be on the instance first. Install it from this computer, then tell Stott you have done it.'));
+    return;
+  }
+  board.installSlot.replaceChildren();
+}
+
+/** The card for a person's install from one worktree (now-sdk install), and the button that records it. */
+function installCard(board, tree, heading, text) {
+  const { run } = board;
+  const dir = treeDir(run, tree);
   const alias = (state.settings?.sdkAlias || '').trim();
   const cmd = `${dir ? `cd "${dir}"\n` : ''}now-sdk install${alias ? ` --auth ${alias}` : ''}`;
   const result = h('div');
@@ -78,26 +101,168 @@ export function drawInstall(board) {
     const name = (state.settings?.signer || '').trim();
     if (!name) { result.replaceChildren(msg('bad', 'Your name is missing', 'Add your name in Settings first: it is recorded with the install.')); return; }
     try {
-      const entry = await api.recordInstall(run.slug, { name });
+      const entry = await api.recordInstall(run.slug, tree === 'dev' ? { name } : { name, tree });
       toast(`Install of ${entry.commit.slice(0, 8)} recorded.`);
       board.run = await api.readRun(run.slug);
       redrawBoard(board);
     } catch (e) {
-      result.replaceChildren(msg('bad', e.code === 'DIRTY' ? 'The developer\'s branch has uncommitted changes' : 'The install was not recorded', e.message));
+      result.replaceChildren(msg('bad', e.code === 'DIRTY' ? `The ${TREE_WORDS[tree]} has uncommitted changes` : 'The install was not recorded', e.message));
     }
-  }, { 'data-action': 'record-install' });
-  board.installSlot.replaceChildren(h('div.card.install',
+  }, { 'data-action': tree === 'dev' ? 'record-install' : `record-install-${tree}` });
+  return h('div.card.install', { 'data-tree': tree },
     h('div.kicker', 'Your turn'),
-    h('h2', 'Install the build on the instance'),
-    h('p', 'The developer changed the app but can\'t install it from its sandbox: an account with MFA has to install from this computer. Run this in a terminal, then tell Stott you have done it.'),
+    h('h2', heading),
+    h('p', text),
     h('pre.cmd', cmd),
     alias ? null : h('p.muted.small', 'Add your now-sdk login in Settings to have it in the command.'),
     h('div.btn-row', done,
       h('button.btn', { type: 'button', onclick: () => api.copyText(cmd).then(() => toast('Command copied.'), (e) => toast(e.message, 'bad')) }, 'Copy the command'),
-      dir ? h('button.btn', { type: 'button', onclick: () => api.showFolder(dir).catch((e) => toast(e.message, 'bad')) }, 'Open the developer\'s folder') : null,
-      dir ? h('button.btn', { type: 'button', 'data-action': 'terminal-dev', onclick: () => terminalAt(board.run, dir) }, 'Open a terminal there') : null),
+      dir ? h('button.btn', { type: 'button', onclick: () => api.showFolder(dir).catch((e) => toast(e.message, 'bad')) }, `Open the ${TREE_WORDS[tree]}`) : null,
+      dir ? h('button.btn', { type: 'button', 'data-action': `terminal-${tree}`, onclick: () => terminalAt(board.run, dir) }, 'Open a terminal there') : null),
     result,
-  ));
+  );
+}
+const TREE_WORDS = { dev: "developer's folder", pr: 'pull request folder', acceptance: "tester's folder" };
+
+/** ROUNDS_SPENT: a person may give the role one more fix round for this story, recorded with their name. */
+function allowRoundBox(board, lane) {
+  const role = harnessRole(lane.role);
+  const name = (state.settings?.signer || '').trim();
+  const out = h('div');
+  const allow = actionButton('Allow one more round', 'Allowing…', 'small', async () => {
+    out.replaceChildren();
+    if (!name) { out.replaceChildren(msg('bad', 'Your name is missing', 'Add your name in Settings first: it is recorded with the extra round.')); return; }
+    try {
+      await api.allowRound(board.slug, { role, name });
+      toast(`${ROLE_INFO[lane.role].name}: one more round allowed.`);
+      board.run = await api.readRun(board.slug);
+      redrawBoard(board);
+    } catch (e) { out.replaceChildren(msg('bad', null, e.message)); }
+  }, { 'data-action': 'allow-round' });
+  return h('div.allow-round', h('p.small', `An extra round is recorded in the run with your name${name ? ` (${name})` : ''}. Past the limit, a person usually takes the fix over.`),
+    h('div.btn-row', allow), out);
+}
+
+/** The pull request and the proof check: steps on this computer once the branches are merged. */
+export function drawSteps(board) {
+  const { run } = board;
+  const f = state.info?.features || {};
+  if (!f.steps || !run.merges?.length) { board.stepsSlot.replaceChildren(); return; }
+  const next = afterBuild(run, { postReview: Boolean(f.postReview) }).step;
+  board.stepsSlot.replaceChildren(h('div.step-cards', prCard(board, next), gateCard(board, next)));
+}
+
+const openRunFile = (board, file) => go({ name: 'run', slug: board.slug, tab: 'overview', file });
+
+function prCard(board, next) {
+  const { run } = board;
+  const branch = run.branches?.pr || `story/${run.slug}-pr`;
+  const dir = treeDir(run, 'pr');
+  const stale = next === 'record-pr-again';
+  const out = h('div');
+  const url = h('input', { type: 'url', id: 'pr-url', placeholder: 'https://github.com/owner/repo/pull/12', spellcheck: 'false', autocomplete: 'off' });
+  const base = h('input', { type: 'text', id: 'pr-base', value: run.pr?.base || 'main', spellcheck: 'false', autocomplete: 'off' });
+  const record = actionButton(run.pr ? 'Record it again' : 'Record the pull request', 'Recording…', 'primary', async () => {
+    out.replaceChildren();
+    try {
+      await api.recordPr(run.slug, { url: url.value.trim(), base: base.value.trim() || 'main' });
+      toast('Pull request recorded. Its diff is saved for the reviewer (diff.patch).');
+      board.run = await api.readRun(run.slug);
+      redrawBoard(board);
+    } catch (e) { out.replaceChildren(msg('bad', 'The pull request was not recorded', e.message)); }
+  }, { 'data-action': 'record-pr' });
+  const form = h('div.pr-form',
+    h('div.field', h('label', { for: 'pr-url' }, 'Pull request link'), url),
+    h('div.field.short', h('label', { for: 'pr-base' }, 'Into branch'), base),
+    h('div.btn-row', record), out);
+  const push = `git -C "${dir}" push -u origin ${branch}`;
+  const parts = [h('div.kicker', 'Your turn'), h('h2', 'The pull request')];
+  if (!run.pr || stale) {
+    parts.push(
+      h('p', stale
+        ? 'The branch was merged again after the pull request was recorded. Push it, then record the pull request again, so the reviewer reads the current diff.'
+        : 'Push the pull request branch, open a pull request from it, and paste its link here. Stott saves the pull request\'s diff (diff.patch) for the reviewer. If tester 2\'s qa.md lists failures, run the fix rounds and merge again first.'),
+      h('pre.cmd', push),
+      h('div.btn-row',
+        h('button.btn.small', { type: 'button', onclick: () => api.copyText(push).then(() => toast('Command copied.'), (e) => toast(e.message, 'bad')) }, 'Copy the command'),
+        dir ? h('button.btn.small', { type: 'button', 'data-action': 'terminal-pr', onclick: () => terminalAt(run, dir) }, 'Open a terminal there') : null),
+      form);
+  } else {
+    const again = h('button.link.small', { type: 'button' }, 'Record a different pull request');
+    const later = h('div', { hidden: true }, form);
+    again.addEventListener('click', () => { later.hidden = !later.hidden; });
+    parts.push(
+      h('dl.kv',
+        h('dt', 'Link'), h('dd.mono', { 'data-pr': run.pr.url }, run.pr.url),
+        h('dt', 'Branch'), h('dd', h('span.mono', run.pr.branch), ' into ', h('span.mono', run.pr.base)),
+        h('dt', 'Recorded'), h('dd', `${when(run.pr.at)}, at commit `, h('span.mono', String(run.pr.commit || '').slice(0, 8)))),
+      h('div.btn-row',
+        h('button.btn.small', { type: 'button', onclick: () => api.copyText(run.pr.url).then(() => toast('Link copied.'), (e) => toast(e.message, 'bad')) }, 'Copy the link'),
+        run.files?.['diff.patch'] ? h('button.btn.small', { type: 'button', onclick: () => openRunFile(board, 'diff.patch') }, 'Read diff.patch') : null,
+        again),
+      later);
+    if (state.info?.features?.postReview) parts.push(postReviewBox(board));
+  }
+  return h('div.card.step-card', { id: 'pr-card' }, parts);
+}
+
+/** Posting the reviewer's verdicts on the pull request: a public comment, so it asks first and names the link. */
+function postReviewBox(board) {
+  const { run } = board;
+  const url = run.pr.url;
+  if (run.pr.reviewPosted) return h('p.small.posted', `The reviewer's verdicts were posted on the pull request ${when(run.pr.reviewPosted)}.`);
+  if (!run.files?.['review.md']) return h('p.muted.small', 'When the reviewer has written review.md, you can post its verdicts on the pull request from here.');
+  const slot = h('div');
+  const ask = h('button.btn', { type: 'button', 'data-action': 'post-review' }, 'Post the review on the pull request…');
+  ask.addEventListener('click', () => {
+    ask.disabled = true;
+    const cancel = h('button.btn', { type: 'button', onclick: () => { slot.replaceChildren(); ask.disabled = false; } }, 'Cancel');
+    const post = actionButton('Post the comment', 'Posting…', 'primary', async () => {
+      try {
+        await api.postReview(run.slug, url);
+        toast('The review is posted on the pull request.');
+        board.run = await api.readRun(run.slug);
+        redrawBoard(board);
+      } catch (e) { slot.replaceChildren(msg('bad', 'The review was not posted', e.message)); ask.disabled = false; }
+    }, { 'data-action': 'post-review-confirm' });
+    slot.replaceChildren(h('div.msg.note.confirm', h('h3', 'Post a public comment?'),
+      h('p', 'Stott posts the reviewer\'s verdicts (review, security and slop) as a comment on ', h('span.mono', url),
+        ', with gh and your GitHub account. Anyone who can see the pull request sees it. The comment says it is the pipeline\'s review, not a person\'s approval.'),
+      h('div.btn-row', post, cancel)));
+    post.focus();
+  });
+  return h('div.post-review', h('h3', 'The reviewer\'s verdicts'), h('div.btn-row', ask), slot);
+}
+
+function gateCard(board, next) {
+  const { run } = board;
+  if (!run.pr) return null;
+  const g = run.gate;
+  const canRun = Boolean(run.files?.['review.md']);
+  const out = h('div');
+  const runIt = actionButton(g ? 'Run it again' : 'Run the proof check', 'Checking…', 'primary', async () => {
+    out.replaceChildren();
+    try {
+      const r = await api.runGate(run.slug);
+      toast(r.passed ? 'The proof check passed.' : `The proof check found ${r.problems.length} problem${r.problems.length === 1 ? '' : 's'}.`, r.passed ? undefined : 'bad');
+      board.run = await api.readRun(run.slug);
+      redrawBoard(board);
+    } catch (e) { out.replaceChildren(msg('bad', 'The proof check did not run', e.message)); }
+  }, { disabled: !canRun, 'data-action': 'run-gate' });
+  const commit = (c) => h('span.mono', String(c || '').slice(0, 8));
+  const result = !g ? null : g.passed
+    ? h('div.msg.good', { 'data-gate': 'pass' }, h('h3', 'Passed'), h('p', `On commit `, commit(g.commit), ` ${when(g.at)}.`))
+    : h('div.msg.bad', { 'data-gate': 'fail' }, h('h3', `Failed: ${g.problems} problem${g.problems === 1 ? '' : 's'}`),
+      h('p', 'On commit ', commit(g.commit), ` ${when(g.at)}. gate.txt lists what is missing. Run the fix rounds, merge again, and take the story through the steps after it.`));
+  return h('div.card.step-card', { id: 'gate-card' },
+    h('div.kicker', 'On this computer'),
+    h('h2', 'The proof check'),
+    h('p', 'Checks that every criterion has a test that passed on the reviewed pull request, and writes gate.txt. The story is done only when it passes.'),
+    canRun ? null : h('p.muted.small', 'Runs once the reviewer has written review.md.'),
+    result,
+    g && next === 'gate' ? msg('note', 'Out of date', 'The reviewer has run again since this check. Run it again.') : null,
+    h('div.btn-row', runIt, g && run.files?.['gate.txt'] ? h('button.btn', { type: 'button', onclick: () => openRunFile(board, 'gate.txt') }, 'Read gate.txt') : null),
+    out);
 }
 
 /** A role's last recorded result (readRun's roles), in words. A role can exit 0 and still have its changes left
@@ -156,7 +321,11 @@ export function laneStatus(board, lane) {
   const setup = setupProblem(lane);
   if (setup && !(s && ['starting', 'running', 'stopping'].includes(s.status))) return [SETUP_PROBLEMS[setup.code].chip, 'warn'];
   if (s) return s.status === 'finished' && s.result?.sourced === 0 ? STATUS.unsourced : STATUS[s.status] || [s.status, 'plain'];
-  const past = board.run.roles[lane.role];
+  if (lane.role === 'merge') {
+    const m = board.run.merges?.at(-1);
+    return m ? [m.built ? 'Merged and built' : 'Merged', 'good'] : ['Not started', 'plain'];
+  }
+  const past = pastOf(board.run, lane.role);
   if (past) return past.limited ? STATUS.limited : past.code !== 0 ? [`Ended with code ${past.code}`, 'bad'] : past.problems?.length ? STATUS.problems : past.sourced === 0 ? STATUS.unsourced : ['Finished', 'good'];
   return ['Not started', 'plain'];
 }
@@ -200,8 +369,11 @@ export function drawLane(board, lane) {
   const s = lane.session;
   const live = s && ['starting', 'running', 'stopping'].includes(s.status);
   const [statusText, statusKind] = laneStatus(board, lane);
-  const past = board.run.roles[lane.role];
-  const finished = s ? s.status === 'finished' : past && past.code === 0 && !past.problems?.length && !past.limited;
+  const host = Boolean(info.host); // a step on this computer (the merge): no agent, no sandbox, can't be stopped
+  const round = /:(test|fix)$/.test(lane.role); // a round follows its role's agent
+  const past = host ? null : pastOf(board.run, lane.role);
+  const lastMerge = board.run.merges?.at(-1) || null;
+  const finished = s ? s.status === 'finished' : host ? Boolean(lastMerge) : past && past.code === 0 && !past.problems?.length && !past.limited;
   const cls = `lane${live ? ' running' : ''}${finished ? ' done' : ''}`;
   // A lane that changes state gives a small bounce (styles.css, data-flash); not on first draw.
   if (lane.drawn && lane.el.className !== cls && !state.info?.screenshot) {
@@ -217,16 +389,19 @@ export function drawLane(board, lane) {
   const all = board.agents?.agents || ['claude', 'codex'];
   const others = all.filter((a) => a !== ranOn);
   const canSwitch = Boolean(board.agents);
-  // The test round writes the developer's usage file too, so only the developer's own lane shows it.
-  const used = lane.role === 'developer:test' ? null : board.usage?.[lane.role];
+  // The test round writes the developer's usage file too, so only the developer's own lane shows it. A fix round has
+  // its own: usage-<role>-fix<n>.json.
+  const used = host || lane.role === 'developer:test' ? null
+    : info.fix ? (past?.round ? board.usage?.[`${harnessRole(lane.role)}-fix${past.round}`] : null) : board.usage?.[lane.role];
   // The verifier starts once there is a pull request and tester-2's qa.md to check.
   const waits = lane.role === 'verifier' ? verifierWaits(board.run) : [];
-  const start = actionButton(s || past ? 'Start again' : 'Start', 'Starting…', 'primary', () => startLane(board, lane), { disabled: live || waits.length > 0, 'data-action': 'start' });
+  const startLabel = host ? (lastMerge || s ? 'Merge again' : 'Merge and build') : s || past ? 'Start again' : 'Start';
+  const start = actionButton(startLabel, host ? 'Merging…' : 'Starting…', 'primary', () => startLane(board, lane), { disabled: live || waits.length > 0, 'data-action': 'start' });
   const startOn = (a, label) => actionButton(label || `Start again on ${agentName(a)}`, 'Starting…', 'primary', () => startLane(board, lane, { agent: a }), { 'data-action': `start-on-${a}` });
 
   // The picker: which agent this role runs on from now on (setRoleAgent). The test round follows the developer.
   let picker = null;
-  if (canSwitch && lane.role !== 'developer:test') {
+  if (canSwitch && !host && !round) {
     const select = h('select.agent-pick', { 'aria-label': `Agent for ${info.name}`, disabled: live ? true : null },
       all.map((a) => h('option', { value: a, selected: a === agents.current ? true : null }, agentOption(board.agents, a, agents.default))));
     const set = async (agent) => {
@@ -245,7 +420,7 @@ export function drawLane(board, lane) {
         ? h('button.link.small', { type: 'button', 'data-action': 'agent-default', onclick: () => set(agents.default) }, `Back to ${agentName(agents.default)}`) : null);
     select.id = `lane-agent-${lane.role}`;
   }
-  const stop = live ? actionButton('Stop', 'Stopping…', 'danger', async () => {
+  const stop = live && !host ? actionButton('Stop', 'Stopping…', 'danger', async () => {
     try { await api.stopRole(board.slug, lane.role); } catch (e) { lane.refusal = e; drawLane(board, lane); }
   }, { disabled: s.status === 'stopping', 'data-action': 'stop' }) : null;
 
@@ -255,7 +430,8 @@ export function drawLane(board, lane) {
   if (lane.refusal && !setup) {
     const r = REFUSALS[lane.refusal.code] || { title: 'Couldn\'t start' };
     parts.push(h('div.msg.note', { 'data-refusal': lane.refusal.code }, h('h3', r.title), h('p', r.text || lane.refusal.message),
-      r.tab ? h('button.btn.small', { type: 'button', onclick: () => go({ name: 'run', slug: board.slug, tab: r.tab }) }, r.button) : null));
+      r.tab ? h('button.btn.small', { type: 'button', onclick: () => go({ name: 'run', slug: board.slug, tab: r.tab }) }, r.button) : null,
+      lane.refusal.code === 'ROUNDS_SPENT' && state.info?.features?.fixRounds ? allowRoundBox(board, lane) : null));
   }
   if (s?.error && s.status === 'failed' && !setup) parts.push(msg('bad', 'The role stopped with an error', s.error.message));
   // The agent wasn't signed in (it answered 401): say so plainly.
@@ -289,6 +465,14 @@ export function drawLane(board, lane) {
   const problems = s ? s.result?.problems : past?.problems;
   if (problems?.length) parts.push(msg('bad', 'Changes were not saved', `${problems.join(' ')} Nothing from this run was committed.`));
   if (lane.role === 'verifier' && board.verify && !live) parts.push(verdictBox(board));
+  if (host && lastMerge && !live) {
+    parts.push(h('p.small', { 'data-merge': lastMerge.commit }, `Last merge ${when(lastMerge.at)}: commit `, h('span.mono', lastMerge.commit.slice(0, 8)),
+      lastMerge.built ? ', built with now-sdk.' : ', nothing to build.'));
+  }
+  if (info.fix) {
+    const r = fixRoundsOf(board.run, harnessRole(lane.role));
+    parts.push(h('p.muted.small', { 'data-rounds': `${r.used}/${r.limit}` }, `Fix rounds used: ${r.used} of ${r.limit}.`));
+  }
 
   const lines = s?.lines || [];
   if (lines.length) {
@@ -305,7 +489,8 @@ export function drawLane(board, lane) {
       requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
     }
   } else if (!lane.refusal && !setup) {
-    parts.push(h('p.quiet.idle', waits.length ? `Starts once there is ${waits.join(' and ')}.`
+    parts.push(h('p.quiet.idle', live ? 'Waiting for the first output…' : waits.length ? `Starts once there is ${waits.join(' and ')}.`
+      : host ? (lastMerge ? 'Merge again after a fix round or a new build.' : 'Merges once the developer and tester 1 have finished. It runs on this computer, not in a sandbox.')
       : past ? `Last run${past.agent ? ` on ${agentName(past.agent)}` : ''} ended ${when(past.finished)}. Its output was in an earlier session of the app.` : 'Nothing yet. Press Start when the step before it is done.'));
   }
 
@@ -313,7 +498,7 @@ export function drawLane(board, lane) {
     h('div.lane-head',
       h('div.lane-title', h('span.avatar', { 'aria-hidden': 'true' }, info.mark), h('div', h('h3', info.name), h('span.lane-id', lane.role)), h(`span.chip.${statusKind}`, statusText)),
       h('p.lane-purpose', info.purpose),
-      h('div.agent-row',
+      host ? h('div.agent-row', h('span.agent.host', 'Runs on this computer')) : h('div.agent-row',
         h('span.agent', { 'data-agent': live ? ranOn : agents.current }, h('span.agent-logo', { 'aria-hidden': 'true' }),
           live ? `Running on ${agentName(ranOn)}` : `Runs ${agentName(agents.current)}`),
         picker),

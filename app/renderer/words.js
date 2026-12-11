@@ -23,17 +23,26 @@ export const ROLE_INFO = {
   developer: { name: 'Developer', mark: 'DV', agent: 'Claude Code', purpose: 'Builds the story on its own branch, to the signed-off criteria.' },
   'developer:test': { name: 'Developer: test round', mark: 'DT', agent: 'Claude Code', purpose: 'After you install the build, runs its ATF tests on the instance, fixes what fails and rebuilds. It can\'t install.' },
   'tester-1': { name: 'Tester: write tests', mark: 'T1', agent: 'Codex', purpose: 'Writes one acceptance test per criterion, without seeing the build.' },
+  merge: { name: 'Merge and build', mark: 'MB', host: true, purpose: 'On this computer: merges the developer\'s branch and the tester\'s branch into the pull request branch, then runs now-sdk build.' },
   'tester-2': { name: 'Tester: prove the build', mark: 'T2', agent: 'Codex', purpose: 'Runs the tests against the merged build and writes qa.md.' },
+  'developer:fix': { name: 'Developer: fix round', mark: 'DF', agent: 'Claude Code', fix: true, purpose: 'Fixes the build from what tester 2 found in qa.md. Merge again after it.' },
+  'tester-1:fix': { name: 'Tester: fix round', mark: 'TF', agent: 'Codex', fix: true, purpose: 'Fixes the acceptance tests from what tester 2 found in qa.md, without seeing the build. Merge again after it.' },
   reviewer: { name: 'Reviewer', mark: 'RV', agent: 'Codex', purpose: 'Checks security and quality, and gives a verdict.' },
   verifier: { name: 'Verifier', mark: 'VF', agent: 'Gemini 4 Neon', purpose: 'On a third model, checks that each passing acceptance test really proves its criterion. Advice only: it isn\'t part of the proof check.' },
 };
 export const ROLES = Object.keys(ROLE_INFO);
+/** A key in readRun's roles, in words: 'developer:fix2' is the developer's second fix round. */
+export function roleName(key) {
+  const m = /^(.+):fix(\d+)$/.exec(key);
+  if (m && ROLE_INFO[`${m[1]}:fix`]) return `${ROLE_INFO[`${m[1]}:fix`].name} ${m[2]}`;
+  return ROLE_INFO[key]?.name || key;
+}
 
 /** Agents by the harness's name for them. */
 export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', agy: 'Gemini 4 Neon', muse: 'Muse Wonder' };
 export const agentName = (a) => AGENT_NAMES[a] || (a ? a[0].toUpperCase() + a.slice(1) : 'its agent');
-/** The harness role a lane runs: the developer's test round is the developer. */
-export const harnessRole = (lane) => (lane === 'developer:test' ? 'developer' : lane);
+/** The harness role a lane runs: the developer's test and fix rounds are the developer, tester 1's fix round tester 1. */
+export const harnessRole = (lane) => String(lane).split(':')[0];
 /** The roles that check the build, and so should run on another agent than the developer. */
 export const CHECKERS = ['tester-1', 'tester-2', 'reviewer', 'verifier'];
 /** Each role's default agent, for a harness that doesn't say (roleAgents gives the real ones). */
@@ -59,7 +68,7 @@ export const SETUP_PROBLEMS = {
 };
 
 
-export const TREE_NAMES = { story: 'story branch', dev: "developer's branch", acceptance: "tester's branch" };
+export const TREE_NAMES = { story: 'story branch', dev: "developer's branch", acceptance: "tester's branch", pr: 'pull request branch' };
 
 export const STATUS = {
   starting: ['Starting…', 'run'],
@@ -78,7 +87,6 @@ export const STATUS = {
 export const REFUSALS = {
   BRIEF_NOT_CHECKED: { title: 'The crawl brief needs checking first', tab: 'brief', button: 'Open the crawl brief' },
   NOT_SIGNED_OFF: { title: 'Waiting for the sign-off', tab: 'criteria', button: 'Open the criteria' },
-  NOT_BUILT_YET: { title: 'Not available yet', text: 'This role runs after the harness merges the two branches and opens the pull request. That step is not built yet.' },
   NO_FILE: { title: 'An earlier step has not run yet' },
   NO_CRAWL: { title: 'Web research is off for this story', text: 'The story was started without searching the web. Start the requirements role instead.' },
   NO_BRANCH: { title: 'A branch is missing', tab: 'criteria', button: 'Open the criteria' },
@@ -86,4 +94,8 @@ export const REFUSALS = {
   NOT_INSTALLED: { title: 'Install the build first', text: null },
   NOT_IN_HARNESS: { title: 'Not in this version of Stott' },
   NO_PR: { title: 'Waiting for the pull request', text: null },
+  BUSY: { title: 'Another step is using the same worktree' },
+  ROUNDS_SPENT: { title: 'The fix rounds are used up', text: 'This role has had all its fix rounds for this story. From here a person usually takes the fix over, or you can allow it one more round.' },
+  DIRTY: { title: 'A worktree has uncommitted changes' },
+  CANT_STOP: { title: 'The merge can\'t be stopped' },
 };

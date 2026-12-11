@@ -4,13 +4,14 @@
 //   electron .                   the real harness, on this machine's settings
 //   electron . --demo            demo mode: a temporary home and app repo, and a fake sbx (src/demo.mjs)
 //   electron . --screenshot DIR  demo mode, capture every screen into DIR as PNG, then quit
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, screen, session, shell } from 'electron';
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createBackend } from './src/backend.mjs';
+import { roleNotice } from './src/notices.mjs';
 import { SCREENSHOT_STEPS } from './src/screenshot-steps.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -55,7 +56,70 @@ const pageColour = () => (nativeTheme.shouldUseDarkColors ? '#07050c' : '#ffffff
 let win = null;
 let backend = null;
 let ready = null;
-const send = (event, payload) => { if (win && !win.isDestroyed()) win.webContents.send(event, payload); };
+const send = (event, payload) => {
+  if (event === 'role') watchRole(payload);
+  if (win && !win.isDestroyed()) win.webContents.send(event, payload);
+};
+
+// ---- while Stott is in the background ------------------------------------------------------------------------------
+// Runs take many minutes, so people switch windows. The taskbar button shows a moving bar while any role or merge
+// runs, and turns red when one ends badly while the window isn't in front. A role that ends while the window isn't in
+// front also gets a Windows notification (unless turned off in Settings); clicking it opens the story's Roles tab.
+
+const liveLanes = new Set();
+let needsLook = false;
+let notifyBlocked = false;
+
+/**
+ * Windows shows a notification only for an app id that a Start menu shortcut carries. The installer's shortcut can't
+ * set one (WScript.Shell), so the installed Stott sets it on the shortcut that starts this very exe, once.
+ */
+function appIdForNotifications() {
+  if (process.platform !== 'win32') return;
+  if (!app.isPackaged) { app.setAppUserModelId(process.execPath); return; }
+  app.setAppUserModelId('Stott');
+  const link = join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Stott.lnk');
+  try {
+    if (!existsSync(link)) return;
+    const now = shell.readShortcutLink(link);
+    if (resolve(now.target).toLowerCase() !== resolve(process.execPath).toLowerCase()) return;
+    if (now.appUserModelId !== 'Stott') shell.writeShortcutLink(link, 'update', { appUserModelId: 'Stott' });
+  } catch (e) { console.error(`notifications: could not set the shortcut's app id: ${e.message}`); }
+}
+
+function showProgress() {
+  if (!win || win.isDestroyed()) return;
+  if (needsLook && !win.isFocused()) win.setProgressBar(1, { mode: 'error' });
+  else if (liveLanes.size) win.setProgressBar(2, { mode: 'indeterminate' });
+  else win.setProgressBar(-1);
+}
+
+function watchRole(p) {
+  if (p?.type !== 'state' || !p.session) return;
+  const k = `${p.slug}/${p.role}`;
+  const live = ['starting', 'running', 'stopping'].includes(p.session.status);
+  const wasLive = liveLanes.has(k);
+  if (live) liveLanes.add(k); else liveLanes.delete(k);
+  const away = Boolean(win && !win.isDestroyed() && !win.isFocused());
+  const notice = !live && wasLive ? roleNotice(p.slug, p.role, p.session) : null;
+  if (notice?.bad && away) needsLook = true;
+  showProgress();
+  if (!notice || !away || args.screenshot || readPrefs().notifications === false || !Notification.isSupported()) return;
+  const n = new Notification({ title: notice.title, body: notice.body, icon: ICON, silent: !notice.bad });
+  n.on('click', () => {
+    if (!win || win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    win.webContents.send('open-run', { slug: p.slug, tab: 'board' });
+  });
+  n.on('failed', (_e, error) => {
+    console.error(`notification failed: ${error}`);
+    // Windows' own settings turned notifications off: Settings says so, rather than the switch looking broken.
+    if (/Settings prevent/i.test(String(error))) notifyBlocked = true;
+  });
+  n.show();
+}
 
 function startBackend(demo) {
   ready = (async () => {
@@ -95,6 +159,8 @@ ipcMain.handle('info', wrap(async (b) => ok({
   demoForced: args.demo,
   features: { ...b.features, pty: Boolean(ptyLib) },
   theme: nativeTheme.themeSource,
+  notifications: readPrefs().notifications !== false,
+  notifyBlocked,
   screenshot: Boolean(args.screenshot),
   version: app.getVersion(),
   platform: process.platform,
@@ -113,6 +179,13 @@ ipcMain.handle('set-demo', wrap(async (b, on) => {
   setTimeout(() => win?.webContents.reload(), 50);
   return ok(Boolean(on));
 }));
+ipcMain.handle('set-notifications', wrap(async (_b, on) => {
+  if (!args.screenshot) writePrefs({ notifications: Boolean(on) });
+  return ok(Boolean(on));
+}));
+// Posts the reviewer's verdicts on the pull request: a public comment. The page sends the pull request the person
+// confirmed; the backend refuses if the run's pull request is another one now.
+ipcMain.handle('post-review', wrap(async (b, slug, url) => b.postReview(String(slug), String(url))));
 ipcMain.handle('set-theme', wrap(async (_b, theme) => {
   if (!THEMES.includes(theme)) return { ok: false, code: 'BAD_THEME', message: `The theme is one of ${THEMES.join(', ')}.` };
   nativeTheme.themeSource = theme;
@@ -282,6 +355,8 @@ function createWindow() {
   });
   // Started by a hidden process (the installer), Windows may open the window minimized: bring it up.
   win.once('ready-to-show', () => { win.show(); if (win.isMinimized()) win.restore(); });
+  // Back in front: the red taskbar bar has been seen.
+  win.on('focus', () => { needsLook = false; showProgress(); });
   // A reloaded page has lost its terminals' screens: end their shells rather than leave them running unseen.
   win.webContents.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) closeTerminals(); });
   win.loadFile(INDEX);
@@ -354,6 +429,7 @@ if (!args.screenshot && !app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
 app.whenReady().then(async () => {
+  appIdForNotifications();
   lockDown();
   menu();
   // Screenshots start light whatever this computer uses; the dark ones switch on their own.

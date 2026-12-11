@@ -50,14 +50,14 @@ The setup file isn't signed, so Windows SmartScreen may warn the first time; cho
 | Screen | What you do there |
 | --- | --- |
 | Setup check | See what this computer is missing, with a button for each one the harness can fix itself. |
-| Settings | Choose the folders and your name, pick light, dark or the same as Windows, and turn demo mode on or off. |
+| Settings | Choose the folders and your name, pick light, dark or the same as Windows, turn Windows notifications on or off, and turn demo mode on or off. |
 | New story | Paste a story or open a TASK.md, give it a title, and choose whether to search the web first. |
 | New scope | Give Stott a whole scope document (a BRD, runbook or statement of work), or a file of user stories (`## S1 …` headings, each "As a …, I want …, so that …"), instead of one story: drop or open a .md or .txt file, or paste it. It is saved as scope.md. Web research is off unless you tick "Search the web first"; then the run opens on its Crawl brief, written from your document. You can also drop the file anywhere on the window, from any screen, or use "Start from a scope" on Stories. It needs an engine (harness) whose createRun takes a scope; an older one says so. |
 | Stories | Every story, with its step (1 to 8) and the ones waiting for you. |
 | Story: Overview | What comes next, the run's files with a viewer, its branches, and the roles that have run. |
 | Story: Crawl brief | Read and edit the brief, then confirm "Checked, nothing private". If a private detail is left in it, the harness refuses and says which. |
 | Story: Criteria and sign-off | Read each criterion as Given / When / Then, with its Definition, Fact, Requirement and Reach (whether a rule applies platform-wide or to the app only), answer the open questions, edit acceptance.md, and sign off. |
-| Story: Roles | The roles (web research, requirements, developer, the developer's test round, two testers, reviewer, verifier). Start and stop each one, follow its output as a readable feed or in full, and see why a role can't start yet. A role that finished but whose changes weren't saved says why. |
+| Story: Roles | The roles (web research, requirements, developer, the developer's test round, two testers, the merge, the fix rounds, reviewer, verifier). Start and stop each one, follow its output as a readable feed or in full, and see why a role can't start yet. A role that finished but whose changes weren't saved says why. Steps 4 to 8 are here too: merge and build, install the merged build, record the pull request, run the proof check and post the review. |
 
 ### Runs from a scope document
 
@@ -123,6 +123,37 @@ You finish every sign-in in the terminal yourself: Stott never asks for, sees or
 Without the in-app terminal, the buttons copy the command instead. A role that stops for a sign-in shows the same
 command in its lane; with a harness that names it (`error.command`), the app uses that rather than reading it out
 of the message. The card needs a harness with `sandboxesOf`.
+
+### Steps 4 to 8: merge, pull request, review, proof check
+
+With a harness that has `mergeRun`, `recordPr` and `runGate`, a story goes from build to review without the command
+line. The Overview's next-step card says which of these comes next, from the times on the run:
+
+1. **Merge and build** is a lane that runs on this computer, not in a sandbox. It merges the developer's and tester
+   1's branches into the pull request branch and builds it, with its output in the lane. It can't be stopped
+   half-way. It is offered again after a fix round or a new build.
+2. **Install the merged build**: the same install card as the developer's, for the pull request branch
+   (`recordInstall` with `tree: 'pr'`). Then tester 2 proves it.
+3. **The pull request**: a card with the push command, the link and the base branch. Stott records it with
+   `recordPr`, which writes `diff.patch`. After a later merge it asks for the pull request again.
+4. **Fix rounds**: the developer's and tester 1's fix-round lanes (`round: 'fix'`). Each has two rounds; after that
+   the lane offers **Allow one more round**, recorded in the run with your name (`allowRound`).
+5. **The proof check** (`runGate`) runs once the reviewer has written `review.md` and writes `gate.txt`. Its card
+   shows passed or failed and says when it is older than the reviewer's last run.
+6. **Post the review** (`postReview`) puts the reviewer's verdicts on the pull request as a comment, with `gh`. It is
+   public, so it asks first and names the pull request; Stott refuses if the recorded pull request has changed since.
+
+Two steps never write in the same worktree at once: the merge waits for a fix round, and tester 1 and tester 2
+don't run together. A harness without these calls keeps the old card, which gives the command line to use.
+
+### Notifications
+
+When a role or the merge ends while Stott isn't the window in front, Windows shows a notification: finished, needs
+an install, needs a sign-in, ran out of tokens or failed. A stop you asked for shows none. Clicking it opens that
+story's Roles tab. The taskbar button shows a moving bar while anything runs, and turns red when something ends badly
+while you're away, until you come back to the window. Settings turns the notifications off. If Windows' own settings
+hold them back, Settings says so. The installed Stott sets its app id on its Start menu shortcut the first time it
+starts, since Windows shows notifications only for an app id that a shortcut carries.
 
 ### The verifier
 
@@ -222,7 +253,8 @@ Demo mode uses the real harness with these parts faked (`src/demo.mjs`):
 - **Seeded stories.** There are four stories at different steps: one needs its crawl brief checked, one waits for a
   sign-off, one has web research off, and one is in testing. With a harness that has the merge step, the one in
   testing is merged, proved by tester-2, has a recorded pull request and the verifier's report (2 of 3), so the
-  verifier can run again.
+  verifier can run again. Its reviewer writes review.md, security.md and slop.md, so the proof check can run; `gh`
+  is faked, so posting the review reaches nothing.
 
 The temporary folder has spaces in its name on purpose, to prove paths with spaces work. It is deleted when the app
 quits.
@@ -233,7 +265,7 @@ quits.
 npm run app:screenshots
 ```
 
-This starts in demo mode, walks through each screen, saves 21 PNGs (13 light, 5 dark, then the verifier's verdict, its sign-in and Settings' sign-ins, in dark) to `app/screenshots/`, and
+This starts in demo mode, walks through each screen, saves 24 PNGs (13 light, 5 dark, then the verifier's verdict, its sign-in, Settings' sign-ins, the pull request, the proof check and the fix rounds, in dark) to `app/screenshots/`, and
 quits. It exits with an error if a screen fails or the page logs an error. If a screen fails, it also saves `failed-<name>.png`, which is
 git-ignored. To save the PNGs somewhere else, run `npm run app -- --screenshot <folder>`. A relative folder is
 resolved against the folder you ran the command from.

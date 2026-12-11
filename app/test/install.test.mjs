@@ -45,6 +45,8 @@ test('a harness with the install step: recordInstall passes through, and the tes
 
   const first = await b.startRole('s1', 'developer');
   assert.ok(first.ok);
+  // The test round works in the developer's worktree, so it starts once the developer has finished.
+  await new Promise((res) => setTimeout(res, 20));
   const test = await b.startRole('s1', 'developer:test');
   assert.ok(test.ok, test.message);
   assert.deepEqual(harness.started, [

@@ -16,3 +16,6 @@ export const started = (async () => {
     $main.replaceChildren(h('div.page', msg('bad', 'Stott could not start', e.message)));
   }
 })();
+
+// A Windows notification was clicked (main.mjs): open that story's Roles tab.
+api.onOpenRun?.(({ slug, tab }) => { started.then(() => go({ name: 'run', slug, tab: tab || 'board' })); });

@@ -32,6 +32,28 @@ export const SCREENSHOT_ACTIONS = {
   },
   'sign-off-dark': async () => go({ name: 'run', slug: await findRun('Leave balance on the employee portal'), tab: 'criteria' }),
   // The verifier's verdict on the furthest story, then its first start in a new sandbox: not signed in yet.
+  // Steps 4 to 8 on the furthest story: the pull request card, then the reviewer, the proof check and the post's
+  // confirm, then the fix rounds.
+  'pull-request': async () => {
+    await go({ name: 'run', slug: await findRun('Laptop refresh approvals'), tab: 'board' });
+    (document.getElementById('pr-card') || document.querySelector('.board')).scrollIntoView({ block: 'start' });
+  },
+  'proof-check': async () => {
+    await go({ name: 'run', slug: await findRun('Laptop refresh approvals'), tab: 'board' });
+    if (!document.getElementById('gate-card')) { document.querySelector('.board').scrollIntoView({ block: 'start' }); return; }
+    laneEl('reviewer').querySelector('[data-action="start"]').click();
+    await waitFor(() => /Finished/.test(laneEl('reviewer')?.querySelector('.chip')?.textContent || ''), 30_000);
+    await waitFor(() => document.querySelector('[data-action="run-gate"]:not([disabled])'));
+    click('[data-action="run-gate"]');
+    await waitFor(() => document.querySelector('[data-gate]'));
+    click('[data-action="post-review"]');
+    await waitFor(() => document.querySelector('.msg.confirm'));
+    document.querySelector('.steps-slot').scrollIntoView({ block: 'start' });
+  },
+  'fix-rounds': async () => {
+    await go({ name: 'run', slug: await findRun('Laptop refresh approvals'), tab: 'board' });
+    (laneEl('developer:fix') || document.querySelector('.board')).scrollIntoView({ block: 'start' });
+  },
   'board-verifier': async () => {
     await go({ name: 'run', slug: await findRun('Laptop refresh approvals'), tab: 'board' });
     (laneEl('verifier') || document.querySelector('.board')).scrollIntoView({ block: 'start' });

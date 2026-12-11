@@ -154,6 +154,24 @@ function script(role, slug, title) {
       ],
       files: { [join('pr', '.kiwi', 'runs', slug, 'verify.md')]: VERIFY(title) },
     };
+    case 'tester-2': return {
+      lines: codex([
+        { type: 'mcp_tool_call', server: 'kiwi-sn-tester', tool: 'sn_atf_run_suite' },
+        'All three acceptance tests passed on the merged build.',
+      ]),
+      files: { [join('pr', '.kiwi', 'runs', slug, 'qa.md')]: `# QA: ${title}\n\n## ATF\n- AC1 passed\n- AC2 passed\n- AC3 passed\n` },
+    };
+    case 'reviewer': return {
+      lines: codex([
+        { type: 'command_execution', command: 'git diff main...HEAD' },
+        'Read diff.patch and the run folder. Wrote review.md, security.md and slop.md.',
+      ]),
+      files: {
+        [join('pr', '.kiwi', 'runs', slug, 'review.md')]: `# Review: ${title}\n\nVerdict: approve, with one suggestion\n\n## Findings\n- (suggestion) The approval flow could name its stages.\n`,
+        [join('pr', '.kiwi', 'runs', slug, 'security.md')]: `# Security: ${title}\n\nVerdict: no findings\n`,
+        [join('pr', '.kiwi', 'runs', slug, 'slop.md')]: `# Slop: ${title}\n\nVerdict: clean\n`,
+      },
+    };
     default: return { lines: codex(['Nothing to do in the demo.']), files: {} };
   }
 }
