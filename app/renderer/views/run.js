@@ -1,0 +1,239 @@
+// ---- 4. stories and one run --------------------------------------------------------------------------------------
+import { api } from '../api.js';
+import { h, msg, size, title, when } from '../dom.js';
+import { go } from '../nav.js';
+import { state } from '../state.js';
+import { installState, pastText, tabBoard } from './board.js';
+import { tabBrief } from './brief.js';
+import { tabCriteria } from './criteria.js';
+import { ROLE_INFO, STAGES, TREE_NAMES, agentName, stageIndex, stageInfo, stageLabel } from '../words.js';
+
+export function miniSteps(stage) {
+  const at = stageIndex(stage);
+  return h('div.mini-steps', { 'aria-hidden': 'true' }, STAGES.map((s, i) => h(`span${stage === 'gated' && i === at ? '.bad' : i < at || stage === 'done' ? '.done' : i === at ? '.now' : ''}`)));
+}
+
+/** "Good afternoon," and the first name, for the two lines of the heading. */
+export function greeting() {
+  const hour = new Date().getHours();
+  const part = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const name = (state.settings?.signer || '').trim().split(/\s+/)[0];
+  return name ? [`${part},`, name] : [part, null];
+}
+
+export function stageChip(stage) {
+  const kind = stage === 'done' ? 'good' : stage === 'gated' ? 'bad' : stage === 'criteria' ? 'note' : 'plain';
+  return h(`span.chip.${kind}`, stageLabel(stage));
+}
+
+export async function viewStories(page) {
+  const lead = h('p.lead', 'Every story Stott has started, newest first.');
+  page.append(h('div.head-row', h('div', title('Stories', ...greeting()), lead),
+    h('div.btn-row', h('button.btn', { type: 'button', onclick: () => go({ name: 'scope' }) }, 'Start from a scope'),
+      h('button.btn.primary', { type: 'button', onclick: () => go({ name: 'new' }) }, 'New story'))));
+  let runs;
+  try { runs = await api.listRuns(); } catch (e) {
+    page.append(msg('bad', 'The stories could not be listed', e.message, h('button.btn', { type: 'button', onclick: () => go({ name: 'settings' }) }, 'Open Settings')));
+    return;
+  }
+  state.runCount = runs.length;
+  if (!runs.length) {
+    page.append(h('div.card.empty', h('h2', 'No stories yet'), h('p', 'Start one from a user story. It takes a minute.'),
+      h('div.btn-row', h('button.btn.primary', { type: 'button', onclick: () => go({ name: 'new' }) }, 'Start a story'),
+        h('button.btn', { type: 'button', onclick: () => go({ name: 'scope' }) }, 'Start from a scope'))));
+    return;
+  }
+  const waiting = runs.filter((r) => r.stage === 'criteria').length;
+  const done = runs.filter((r) => r.stage === 'done').length;
+  lead.textContent = `${runs.length} ${runs.length === 1 ? 'story' : 'stories'} on the go${waiting ? `, ${waiting} waiting for your sign-off` : ''}${done ? `, ${done} done` : ''}. Newest first.`;
+  const row = (r) => {
+    const si = stageInfo(r.stage);
+    const b = h('button.run-row', { type: 'button', 'data-slug': r.slug, onclick: () => go({ name: 'run', slug: r.slug, tab: r.stage === 'criteria' ? 'criteria' : 'overview' }) },
+      h('span.run-num', { 'aria-hidden': 'true' }, String(stageIndex(r.stage) + 1).padStart(2, '0')),
+      h('div', h('div.run-title', r.title, r.stage === 'criteria' ? h('span.needs-you', 'needs you') : null), h('div.run-meta.mono', r.slug)),
+      h('div', h('div.run-meta', `Step ${stageIndex(r.stage) + 1} of ${STAGES.length}: ${stageLabel(r.stage)}`), miniSteps(r.stage)),
+      h('div.run-meta', when(r.created)));
+    b.style.setProperty('--stage-color', si.colour);
+    b.style.setProperty('--stage-ink', si.ink);
+    return h('li', b);
+  };
+  page.append(h('ul.runs', runs.map(row)));
+}
+
+export const briefIsChecked = (text) => /^Checked by:[ \t]*\S[^\n]*\d{4}-\d{2}-\d{2}/m.test(text || '');
+
+export async function viewRun(page, route) {
+  let run;
+  try { run = await api.readRun(route.slug); } catch (e) {
+    page.append(h('button.back', { type: 'button', onclick: () => go({ name: 'stories' }) }, 'All stories'), msg('bad', 'This story could not be opened', e.message));
+    return;
+  }
+  let brief = null;
+  if (run.files['crawl-brief.md']) { try { brief = await api.readRunFile(run.slug, 'crawl-brief.md'); } catch { /* shown on its tab */ } }
+  let acceptance = null;
+  if (run.files['acceptance.md']) { try { acceptance = await api.readAcceptance(run.slug); } catch { /* shown on its tab */ } }
+  const ctx = { run, brief, acceptance };
+
+  page.append(
+    h('button.back', { type: 'button', onclick: () => go({ name: 'stories' }) }, 'All stories'),
+    h('div.head-row',
+      h('div', title(`Step ${stageIndex(run.stage) + 1} of ${STAGES.length} · ${stageLabel(run.stage)}`, run.title), h('p.muted.small', h('span.mono', run.slug), ` · started ${when(run.created)}`)),
+      h('button.btn', { type: 'button', onclick: () => api.showFolder(run.dir).catch((e) => alertIn(page, e)) }, 'Open the run folder')),
+    stepLine(run),
+  );
+
+  const needsBrief = run.crawl && brief !== null && !briefIsChecked(brief);
+  const needsSign = acceptance && !acceptance.signedOff && acceptance.criteria.length > 0;
+  const tabs = [
+    ['overview', 'Overview'],
+    ['brief', 'Crawl brief', needsBrief],
+    ['criteria', 'Criteria and sign-off', needsSign],
+    ['board', 'Roles'],
+  ];
+  const tab = route.tab || 'overview';
+  page.append(h('div.tabs', { role: 'tablist' }, tabs.map(([id, label, dot]) => h('button', {
+    type: 'button', role: 'tab', 'aria-selected': id === tab ? 'true' : 'false', 'data-tab': id,
+    onclick: () => go({ name: 'run', slug: run.slug, tab: id }),
+  }, label, dot ? h('span.dot', { title: 'Needs you' }) : null))));
+  const body = h('div');
+  page.append(body);
+  await ({ overview: tabOverview, brief: tabBrief, criteria: tabCriteria, board: tabBoard }[tab] || tabOverview)(body, ctx, route);
+}
+
+export function stepLine(run) {
+  const at = stageIndex(run.stage);
+  return h('ol.steps', { 'aria-label': `Step ${at + 1} of ${STAGES.length}: ${stageLabel(run.stage)}` }, STAGES.map((s, i) => {
+    const cls = run.stage === 'gated' && i === at ? 'failed' : i < at ? 'done' : i === at ? 'current' : '';
+    const label = run.stage === 'gated' && i === at ? 'Proof check failed' : s.id === 'crawled' && !run.crawl ? 'Research skipped' : s.label;
+    return h(`li${cls ? `.${cls}` : ''}`, { 'aria-current': i === at ? 'step' : null }, h('span.bubble', { 'aria-hidden': 'true' }, run.stage === 'gated' && i === at ? '!' : String(i + 1)), h('span.step-label', label));
+  }));
+}
+
+export function alertIn(page, e) {
+  page.prepend(msg('bad', null, e.message));
+}
+
+export function nextStep(ctx) {
+  const { run, brief } = ctx;
+  const to = (tab, label) => h('button.btn.primary', { type: 'button', onclick: () => go({ name: 'run', slug: run.slug, tab }) }, label);
+  switch (run.stage) {
+    case 'new':
+      if (run.crawl && !briefIsChecked(brief)) return ['Check the crawl brief', 'The crawler sees only this short brief, so make sure nothing private is in it, then tick it off.', to('brief', 'Open the crawl brief')];
+      if (run.crawl) return ['Start the web research', 'The brief is checked. Start the crawler on the Roles tab.', to('board', 'Open Roles')];
+      return ['Start the requirements role', 'Web research is off for this story, so the requirements role goes first. It reads the instance and writes the acceptance criteria.', to('board', 'Open Roles')];
+    case 'crawled': return ['Start the requirements role', 'The web research is done. The requirements role reads it with the instance and writes the acceptance criteria.', to('board', 'Open Roles')];
+    case 'criteria': return ['Read the criteria and sign off', 'Answer the open questions, change what is wrong, then sign off. Nothing is built before that.', to('criteria', 'Open the criteria')];
+    case 'signed-off': return ['Start the developer and the tester', 'They work at the same time on separate branches. The tester writes tests from the criteria without seeing the build.', to('board', 'Open Roles')];
+    case 'building': if (installState(run).needed) return ['Install the build, then run the test round', 'The developer built the story but can\'t install it from its sandbox. Install it from this computer, tell Stott, then start the developer\'s test round.', to('board', 'Open Roles')];
+      return ['Building and writing tests', 'When both have finished, the harness merges the branches and opens the pull request. That step is not in the app yet.', to('board', 'Open Roles')];
+    case 'testing': return ['Testing', 'The tester is proving the build. The reviewer goes next.', to('board', 'Open Roles')];
+    case 'reviewing': return ['Reviewing', 'The reviewer is checking the build. Then the proof check runs.', to('board', 'Open Roles')];
+    case 'gated': return ['The proof check found problems', 'Open gate.txt below to see what is missing. A developer fix round goes next.', null];
+    case 'done': return ['Ready for review', 'Everything passed. A person can now review the pull request and merge it.', null];
+    default: return [stageLabel(run.stage), '', null];
+  }
+}
+
+export async function tabOverview(body, ctx, route) {
+  const { run } = ctx;
+  const [heading, text, button] = nextStep(ctx);
+  const next = h('div.card.next', h('span.next-num', { 'aria-hidden': 'true' }, String(stageIndex(run.stage) + 1).padStart(2, '0')),
+    h('div.grow', h('div.kicker', 'Next up'), h('h2', heading), text ? h('p', text) : null), button);
+  next.style.setProperty('--stage-color', stageInfo(run.stage).colour);
+  next.style.setProperty('--stage-ink', stageInfo(run.stage).ink);
+  body.append(next);
+  // The verifier's verdict, apart from the proof check: it's advice, and the gate doesn't count it.
+  if (run.files['verify.md']) {
+    const card = h('div.card.advice', { id: 'verify-card' }, h('div.kicker', 'Verifier, advice only'), h('p.muted.small', 'Reading verify.md…'));
+    body.append(card);
+    api.readRunFile(run.slug, 'verify.md').then((text) => {
+      const words = verdictWords(readVerify(text));
+      const who = run.roles?.verifier?.agent ? ` on ${agentName(run.roles.verifier.agent)}` : '';
+      card.replaceChildren(h('div.kicker', `Verifier${who}, advice only`),
+        h('h2', words.headline),
+        h('p', `${words.counts} This doesn't change the proof check: gate.txt decides whether the story passes.`),
+        h('button.btn.small', { type: 'button', onclick: () => openFile('verify.md') }, 'Read verify.md'));
+    }).catch((e) => card.replaceChildren(msg('bad', null, e.message)));
+  }
+
+  const viewer = h('div.card.flush.viewer', h('div.empty', h('p', 'Pick a file on the left to read it here.')));
+  const names = Object.keys(run.files).sort((a, b) => order(a) - order(b) || a.localeCompare(b));
+  const rows = names.map((name) => {
+    const f = run.files[name];
+    const tr = h('tr.file', { 'data-file': name, tabindex: '0' },
+      h('td.mono', name), h('td.muted.small', TREE_NAMES[f.where] || f.where), h('td.muted.small', size(f.size)), h('td.muted.small', when(f.modified)));
+    const open = async () => {
+      for (const r of tr.parentElement.children) r.classList.remove('open');
+      tr.classList.add('open');
+      viewer.replaceChildren(h('div.viewer-head', h('strong.mono', name), h('span.muted.small', `on the ${TREE_NAMES[f.where] || f.where}`)), h('pre', 'Loading…'));
+      try {
+        const text = await api.readRunFile(run.slug, name);
+        viewer.lastChild.textContent = text;
+      } catch (e) { viewer.lastChild.replaceWith(msg('bad', null, e.message)); }
+    };
+    tr.addEventListener('click', open);
+    tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(); });
+    tr.open = open;
+    return tr;
+  });
+  const openFile = (name) => rows.find((r) => r.dataset.file === name)?.open();
+  const scopeCard = run.scope ? h('div.card.scope', { id: 'scope-card' },
+    h('div.kicker', 'Scope document'),
+    h('h2', run.scope.name || 'scope.md'),
+    h('p.muted.small', run.files['stories.md']
+      ? 'The requirements role split it into the stories below. What it can\'t build is listed under "Not in this story" in the criteria.'
+      : 'The requirements role splits it into stories (stories.md) when it runs.'),
+    h('ul.stories', { id: 'scope-stories' }),
+    h('div.btn-row',
+      run.files['scope.md'] ? h('button.btn.small', { type: 'button', onclick: () => openFile('scope.md') }, 'Read the scope') : null,
+      run.files['stories.md'] ? h('button.btn.small', { type: 'button', onclick: () => openFile('stories.md') }, 'Read the stories') : null)) : null;
+  body.append(h('div.split',
+    h('div',
+      scopeCard,
+      h('div.card.flush', h('table.files', h('thead', h('tr', h('th', 'File'), h('th', 'Where'), h('th', 'Size'), h('th', 'Changed'))), h('tbody', rows))),
+      h('div.card', h('h2', 'Branches'), h('dl.kv',
+        Object.entries(run.branches).map(([k, v]) => [h('dt', k === 'story' ? 'Story' : k === 'dev' ? 'Developer' : k === 'acceptance' ? 'Tester' : k), h('dd.mono', v)]),
+        h('dt', 'Run folder'), h('dd.path', run.dir))),
+      Object.keys(run.roles).length ? h('div.card', h('h2', 'Roles that have run'), h('dl.kv', Object.entries(run.roles).map(([role, r]) => [
+        h('dt', ROLE_INFO[role]?.name || role),
+        h('dd', pastText(r)),
+      ]))) : null),
+    viewer,
+  ));
+  if (route.file) openFile(route.file);
+  else if (run.scope) openFile(run.files['stories.md'] ? 'stories.md' : 'scope.md');
+  if (scopeCard && run.files['stories.md']) {
+    api.readRunFile(run.slug, 'stories.md').then((text) => {
+      const list = scopeCard.querySelector('#scope-stories');
+      for (const st of storiesIn(text)) list.append(h('li', h('span.story-id', st.id), h('span', st.title)));
+    }).catch(() => {});
+  }
+}
+
+/** The "## S1 Title" stories in stories.md. */
+export function storiesIn(text) {
+  return [...String(text).matchAll(/^##[ \t]+(S\d+)\b[ \t.:)\-–—]*(.*)$/gm)].map((m) => ({ id: m[1], title: m[2].trim() || m[1] }));
+}
+
+/** The items under "## Not in this story" in acceptance.md: what the requirements role says won't be built. */
+export function notInStory(text) {
+  const m = /^##[ \t]+Not in this story[ \t]*$/im.exec(String(text));
+  if (!m) return null;
+  const rest = String(text).slice(m.index + m[0].length);
+  const end = rest.search(/^#{1,3}[ \t]/m);
+  const section = end < 0 ? rest : rest.slice(0, end);
+  const items = [];
+  for (const line of section.split(/\r?\n/)) {
+    const b = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(.*\S)/.exec(line);
+    if (b) items.push(b[1]);
+    else if (line.trim() && items.length && /^[ \t]{2,}/.test(line)) items[items.length - 1] += ` ${line.trim()}`;
+    else if (line.trim() && !items.length) items.push(line.trim());
+  }
+  return items.filter((i) => !/^(none|n\/a|-|nothing)\.?$/i.test(i));
+}
+
+export function order(name) {
+  const flow = ['scope.md', 'stories.md', 'TASK.md', 'goal.md', 'crawl-brief.md', 'requirements.md', 'recon.md', 'domain.md', 'decisions.md', 'acceptance.md', 'build.md', 'tests.md', 'qa.md', 'review.md', 'security.md', 'slop.md', 'verify.md', 'fixes.md', 'gate.txt'];
+  const i = flow.indexOf(name);
+  return i < 0 ? flow.length : i;
+}

@@ -247,7 +247,10 @@ resolved against the folder you ran the command from.
 - `preload.cjs` gives the page a small `window.snowdev` API. Every call returns `{ ok, value }` or
   `{ ok: false, code, message }`, so harness error codes such as `PRIVATE_DETAIL` or `NOT_SIGNED_OFF` reach the
   screens intact.
-- `renderer/` holds the screens in plain HTML, CSS and JavaScript, with no build step.
+- `renderer/` holds the screens in plain HTML, CSS and JavaScript, with no build step. `app.js` is an ES module that
+  starts the app; the screens are modules beside it, loaded straight from disk: `api.js` (the preload bridge),
+  `dom.js` (`h()`, which only ever makes text nodes), `words.js`, `state.js`, `nav.js`, `terminal.js`,
+  `screenshots.js`, and one file per screen in `views/`. `verify.js` stays a plain script, so the tests can load it.
 - The Roles tab's terminal runs its shell in the main process with node-pty (`term-open`, `term-write`,
   `term-resize`, `term-close`); the page draws it with xterm.js from `renderer/vendor/xterm/`, a copy of
   `@xterm/xterm` and `@xterm/addon-fit` (MIT, licences next to them). xterm.js styles itself with `<style>`

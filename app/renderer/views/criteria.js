@@ -1,0 +1,102 @@
+// ---- 5. criteria and sign-off ------------------------------------------------------------------------------------
+import { api } from '../api.js';
+import { actionButton, h, msg, toast } from '../dom.js';
+import { go } from '../nav.js';
+import { state } from '../state.js';
+import { notInStory } from './run.js';
+
+export async function tabCriteria(body, ctx) {
+  const { run } = ctx;
+  let acc;
+  try { acc = await api.readAcceptance(run.slug); } catch (e) {
+    if (e.code === 'NO_FILE') {
+      body.append(h('div.card.empty', { id: 'criteria-empty' }, h('h2', 'No criteria yet'),
+        h('p', 'The requirements role writes them into acceptance.md. Start it on the Roles tab; this page fills in when it finishes.'),
+        h('button.btn.primary', { type: 'button', onclick: () => go({ name: 'run', slug: run.slug, tab: 'board' }) }, 'Open Roles')));
+    } else body.append(msg('bad', 'The criteria could not be read', e.message));
+    return;
+  }
+  const settings = state.settings || await api.loadSettings();
+  const signed = acc.signedOff;
+  body.append(signed
+    ? msg('good', `Signed off by ${signed.name} on ${signed.date}`, 'The criteria are fixed. The developer and the tester work from exactly this text.')
+    : msg('info', 'Not signed off yet', 'Read every criterion. Nothing gets built until someone signs off, and after that the criteria can\'t change.'));
+
+  if (acc.openQuestions.length) {
+    body.append(h('div.msg.note', { id: 'open-questions' }, h('h3', `${acc.openQuestions.length} open ${acc.openQuestions.length === 1 ? 'question' : 'questions'}`),
+      h('p', signed ? 'These were still open at sign-off.' : 'Answer these before you sign off: write the answer into the criteria and remove the question.'),
+      h('ul.questions', acc.openQuestions.map((q) => h('li', q)))));
+  }
+
+  const left = notInStory(acc.text);
+  if (left?.length) {
+    body.append(h('div.msg.bad.not-in-story', { id: 'not-in-story' },
+      h('h3', `Not in this story: ${left.length} ${left.length === 1 ? 'thing' : 'things'} won't be built`),
+      h('p', signed ? 'These were left out at sign-off.' : 'The requirements role can\'t build these from the scope. Read them before you sign off: signing off agrees they are left out.'),
+      h('ul.left-out', left.map((t) => h('li', t)))));
+  } else if (left) {
+    body.append(msg('good', 'Nothing left out', 'The "Not in this story" list in acceptance.md is empty: everything in scope is in the criteria.'));
+  }
+
+  if (!acc.criteria.length) {
+    body.append(h('div.card.empty', h('h2', 'No criteria in the file'), h('p', 'acceptance.md has no "### AC1 …" sections yet, so there is nothing to sign off. Add them in the text below.')));
+  }
+  const show = (v) => v && !/^(none|n\/a|-)$/i.test(v.trim());
+  for (const [i, c] of acc.criteria.entries()) {
+    const extra = [['Definition', c.definition], ['Fact', c.fact], ['Requirement', c.requirement], ['Reach', c.reach]].filter(([, v]) => show(v));
+    body.append(h(`div.criterion.c${(i % 3) + 1}`, { 'data-ac': c.id },
+      h('div.criterion-head', h('span.ac-id', c.id), h('span.criterion-title', c.title)),
+      h('dl.gwt', h('dt.given', 'Given'), h('dd', c.given || '—'), h('dt.when', 'When'), h('dd', c.when || '—'), h('dt.then', 'Then'), h('dd', c.then || '—')),
+      extra.length ? h('dl.extra', extra.map(([k, v]) => [h('dt', k), h('dd', v)])) : null));
+  }
+
+  // The raw text, editable until sign-off.
+  const editor = h('textarea.code', { rows: 22, spellcheck: 'false', value: acc.text, readonly: signed ? true : null, id: 'acceptance-text' });
+  let dirty = false;
+  const editStatus = h('div');
+  const saveBtn = actionButton('Save changes', 'Saving…', 'primary', async () => {
+    editStatus.replaceChildren();
+    try {
+      await api.saveAcceptance(run.slug, editor.value);
+      await go({ name: 'run', slug: run.slug, tab: 'criteria' });
+    } catch (e) { editStatus.replaceChildren(msg('bad', 'Not saved', e.message)); }
+  }, { disabled: true });
+  editor.addEventListener('input', () => { dirty = editor.value !== acc.text; saveBtn.disabled = !dirty; updateSign(); });
+  body.append(h('div.card', h('details.edit', h('summary', signed ? 'Read the text of acceptance.md' : 'Edit the text of acceptance.md'),
+    h('p.muted.small', signed ? 'Signed off, so it can no longer change. To change the criteria, start a new story.' : 'Each criterion is a "### AC1 Title" heading with "- Given:", "- When:" and "- Then:" lines. Leave the "Signed off:" line as it is: the button below fills it in.'),
+    editor, signed ? null : h('div.btn-row', saveBtn), editStatus)));
+
+  // The sign-off bar.
+  const name = h('input', { type: 'text', value: settings.signer || '', placeholder: 'Your name', id: 'sign-name', 'aria-label': 'Your name' });
+  const why = h('span.muted.small');
+  const result = h('div');
+  const confirmRow = h('div.row.confirm', { hidden: true });
+  const signBtn = h('button.btn.gold', { type: 'button', id: 'sign-off' }, 'Sign off');
+  function updateSign() {
+    const reason = signed ? `Already signed off by ${signed.name}.`
+      : !acc.criteria.length ? 'There are no criteria to sign off.'
+        : dirty ? 'Save your changes to the text first.'
+          : !name.value.trim() ? 'Type your name to sign off.' : '';
+    signBtn.disabled = Boolean(reason);
+    why.textContent = reason || `${acc.criteria.length} ${acc.criteria.length === 1 ? 'criterion' : 'criteria'}${acc.openQuestions.length ? `, ${acc.openQuestions.length} open ${acc.openQuestions.length === 1 ? 'question' : 'questions'}` : ''}${left?.length ? `, ${left.length} not in this story` : ''}.`;
+    if (reason) confirmRow.hidden = true;
+  }
+  name.addEventListener('input', updateSign);
+  signBtn.addEventListener('click', () => {
+    confirmRow.replaceChildren(
+      h('span', `Sign off as ${name.value.trim()}? The criteria are then fixed${left?.length ? `, the ${left.length} ${left.length === 1 ? 'item' : 'items'} under "Not in this story" stay out` : ''}, and the developer's and the tester's branches are created.`),
+      actionButton('Yes, sign off', 'Signing off…', 'primary', async () => {
+        try {
+          await api.signOff(run.slug, { name: name.value.trim() });
+          toast('Signed off. The developer and the tester can start.');
+          if (!settings.signer) await api.saveSettings({ signer: name.value.trim() }).then((s) => { state.settings = s; }).catch(() => {});
+          await go({ name: 'run', slug: run.slug, tab: 'criteria' });
+        } catch (e) { confirmRow.hidden = true; result.replaceChildren(msg('bad', 'Not signed off', e.message)); }
+      }),
+      h('button.btn', { type: 'button', onclick: () => { confirmRow.hidden = true; } }, 'Cancel'));
+    confirmRow.hidden = false;
+  });
+  updateSign();
+  if (!signed) body.append(h('div.signbar', h('div.row', name, signBtn, why), h('div', confirmRow), result));
+  else body.append(h('div.btn-row', h('button.btn.primary', { type: 'button', onclick: () => go({ name: 'run', slug: run.slug, tab: 'board' }) }, 'Go to Roles')));
+}

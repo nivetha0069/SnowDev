@@ -1,0 +1,441 @@
+// ---- 6. run board --------------------------------------------------------------------------------------------------
+import { api } from '../api.js';
+import { actionButton, h, msg, title, toast, when } from '../dom.js';
+import { go, navItems } from '../nav.js';
+import { state } from '../state.js';
+import { runInTerminal, termPanel, terminalAt } from '../terminal.js';
+import { stepLine } from './run.js';
+import { CHECKERS, REFUSALS, ROLES, ROLE_INFO, SETUP_PROBLEMS, STATUS, USUAL_AGENT, agentName, agentOption, harnessRole } from '../words.js';
+
+export async function tabBoard(body, ctx) {
+  const { run } = ctx;
+  body.append(h('p.lead', 'The roles, each working alone in its own sandbox and handing over through files in the run folder. Start them in order; any that can\'t start yet tell you why.'));
+  // A terminal of your own in the run folder, for what the roles can't do for you: sbx mcp auth, codex login, now-sdk install.
+  body.append(termPanel(run));
+  const sessions = await api.roleSessions(run.slug);
+  const board = { slug: run.slug, run, lanes: {}, installSlot: h('div.install-slot'), agents: null, usage: {} };
+  if (state.info?.features?.agents) board.agents = await api.roleAgents().catch(() => null);
+  await loadUsage(board);
+  body.append(board.installSlot);
+  drawInstall(board);
+  const grid = h('div.board');
+  for (const role of ROLES) {
+    if (role === 'developer:test' && !state.info?.features?.installs) continue;
+    if (role === 'verifier' && !state.info?.features?.verifier) continue;
+    const lane = { role, session: sessions[role], refusal: null, raw: false, el: h('div.lane', { 'data-role': role }) };
+    board.lanes[role] = lane;
+    drawLane(board, lane);
+    grid.append(lane.el);
+  }
+  body.append(grid);
+  state.board = board;
+}
+
+/** After the run changed: the step line, the install card, and every lane (a refusal may no longer hold). */
+export function redrawBoard(board) {
+  document.querySelector('ol.steps')?.replaceWith(stepLine(board.run));
+  drawInstall(board);
+  for (const l of Object.values(board.lanes)) { l.refusal = null; drawLane(board, l); }
+}
+
+/**
+ * Whether the developer's build waits for a person to install it. The developer can't install from its sandbox when
+ * the login has MFA; its result then says needsInstall. The latest developer result (first build or test round)
+ * decides, and an install recorded after it settles it (the harness checks the commit when the test round starts).
+ */
+export function installState(run) {
+  const results = ['developer', 'developer:test'].map((k) => run.roles?.[k]).filter(Boolean);
+  const latest = results.sort((a, b) => String(a.finished).localeCompare(String(b.finished))).at(-1) || null;
+  const last = (run.installs || []).at(-1) || null;
+  const pending = Boolean(latest?.needsInstall && latest.code === 0 && !latest.problems?.length);
+  const needed = pending && !(last && last.at >= latest.finished);
+  const test = run.roles?.['developer:test'];
+  // Installed, and no test round since: that is next.
+  const testNext = pending && !needed && !(test && test.finished >= last.at);
+  return { needed, testNext, last };
+}
+
+/** The developer's worktree: a sibling of the story worktree that holds the run folder (<root>/story/.kiwi/runs/<slug>). */
+export function devDir(run) {
+  const m = String(run.dir || '').match(/^(.*)([\\/])story[\\/]\.kiwi[\\/]runs[\\/][^\\/]+[\\/]?$/);
+  return m ? `${m[1]}${m[2]}dev` : null;
+}
+
+export function drawInstall(board) {
+  const { run } = board;
+  const st = installState(run);
+  if (st.testNext) {
+    board.installSlot.replaceChildren(msg('good', 'Installed', `${st.last.by} installed commit ${st.last.commit.slice(0, 8)} ${when(st.last.at)}. Start the developer's test round below.`));
+    return;
+  }
+  if (!st.needed) { board.installSlot.replaceChildren(); return; }
+  const dir = devDir(run);
+  const alias = (state.settings?.sdkAlias || '').trim();
+  const cmd = `${dir ? `cd "${dir}"\n` : ''}now-sdk install${alias ? ` --auth ${alias}` : ''}`;
+  const result = h('div');
+  const done = actionButton("I've installed it", 'Recording…', 'primary', async () => {
+    result.replaceChildren();
+    const name = (state.settings?.signer || '').trim();
+    if (!name) { result.replaceChildren(msg('bad', 'Your name is missing', 'Add your name in Settings first: it is recorded with the install.')); return; }
+    try {
+      const entry = await api.recordInstall(run.slug, { name });
+      toast(`Install of ${entry.commit.slice(0, 8)} recorded.`);
+      board.run = await api.readRun(run.slug);
+      redrawBoard(board);
+    } catch (e) {
+      result.replaceChildren(msg('bad', e.code === 'DIRTY' ? 'The developer\'s branch has uncommitted changes' : 'The install was not recorded', e.message));
+    }
+  }, { 'data-action': 'record-install' });
+  board.installSlot.replaceChildren(h('div.card.install',
+    h('div.kicker', 'Your turn'),
+    h('h2', 'Install the build on the instance'),
+    h('p', 'The developer changed the app but can\'t install it from its sandbox: an account with MFA has to install from this computer. Run this in a terminal, then tell Stott you have done it.'),
+    h('pre.cmd', cmd),
+    alias ? null : h('p.muted.small', 'Add your now-sdk login in Settings to have it in the command.'),
+    h('div.btn-row', done,
+      h('button.btn', { type: 'button', onclick: () => api.copyText(cmd).then(() => toast('Command copied.'), (e) => toast(e.message, 'bad')) }, 'Copy the command'),
+      dir ? h('button.btn', { type: 'button', onclick: () => api.showFolder(dir).catch((e) => toast(e.message, 'bad')) }, 'Open the developer\'s folder') : null,
+      dir ? h('button.btn', { type: 'button', 'data-action': 'terminal-dev', onclick: () => terminalAt(board.run, dir) }, 'Open a terminal there') : null),
+    result,
+  ));
+}
+
+/** A role's last recorded result (readRun's roles), in words. A role can exit 0 and still have its changes left
+ *  uncommitted: the harness lists why in problems. */
+export function pastText(r) {
+  const on = r.agent ? ` on ${agentName(r.agent)}` : '';
+  if (r.limited) return `Ran out of tokens${on} ${when(r.finished)}`;
+  if (r.code !== 0 && on) return `Ended with code ${r.code}${on} ${when(r.finished)}${r.problems?.length ? `: ${r.problems.join(' ')}` : ''}`;
+  if (on) return r.problems?.length ? `Finished${on} ${when(r.finished)}, changes not saved: ${r.problems.join(' ')}` : `Finished${on} ${when(r.finished)}${r.sourced === 0 ? ', nothing sourced' : ''}`;
+  if (r.code !== 0) return `Ended with code ${r.code} ${when(r.finished)}${r.problems?.length ? `: ${r.problems.join(' ')}` : ''}`;
+  if (r.problems?.length) return `Finished ${when(r.finished)}, changes not saved: ${r.problems.join(' ')}`;
+  return `Finished ${when(r.finished)}${r.sourced === 0 ? ', nothing sourced' : ''}`;
+}
+
+/**
+ * What each role's last run used, from the usage-<role>.json the harness leaves in the run folder: { agent, usage,
+ * cost_usd, duration_ms, num_turns }. cost_usd is null when the agent's log has no price (Codex). Older harnesses
+ * write none, and then the lanes show nothing.
+ */
+export async function loadUsage(board) {
+  const names = Object.keys(board.run.files || {}).filter((f) => /^usage-.+\.json$/.test(f));
+  const out = {};
+  await Promise.all(names.map(async (f) => {
+    try { out[f.slice('usage-'.length, -'.json'.length)] = JSON.parse(await api.readRunFile(board.slug, f)); } catch { /* unreadable: leave it out */ }
+  }));
+  board.usage = out;
+  // The verifier's verdict, from verify.md on the merged branch.
+  board.verify = null;
+  if (board.run.files?.['verify.md']) {
+    try { board.verify = readVerify(await api.readRunFile(board.slug, 'verify.md')); } catch { /* unreadable: no verdict */ }
+  }
+}
+
+export const thousands = (n) => Number(n || 0).toLocaleString('en-GB');
+
+/** One line for a lane: who ran it, how long, the tokens, and the list price or "no price". */
+export function usageText(u) {
+  const t = u.usage || {};
+  // Claude counts cache reads and writes apart from input_tokens; Codex's input_tokens already include its cache.
+  const tokensIn = (t.input_tokens || 0) + (t.cache_read_input_tokens || 0) + (t.cache_creation_input_tokens || 0);
+  const mins = u.duration_ms ? Math.max(1, Math.round(u.duration_ms / 60000)) : null;
+  // Gemini (agy) counts its thinking and its cache reads apart: say so rather than fold them in.
+  const bits = [
+    mins ? `${mins} min` : null,
+    u.num_turns ? `${u.num_turns} turns` : null,
+    `${thousands(tokensIn)} tokens in, ${thousands(t.output_tokens)} out`,
+    t.thinking_tokens ? `${thousands(t.thinking_tokens)} thinking` : null,
+    t.cache_read_tokens ? `${thousands(t.cache_read_tokens)} read from cache` : null,
+    typeof u.cost_usd === 'number' ? `$${u.cost_usd.toFixed(2)} at list price` : 'no price',
+  ].filter(Boolean);
+  return `Last run${u.agent ? ` on ${agentName(u.agent)}` : ''}: ${bits.join(', ')}`;
+}
+
+export function laneStatus(board, lane) {
+  const s = lane.session;
+  const setup = setupProblem(lane);
+  if (setup && !(s && ['starting', 'running', 'stopping'].includes(s.status))) return [SETUP_PROBLEMS[setup.code].chip, 'warn'];
+  if (s) return s.status === 'finished' && s.result?.sourced === 0 ? STATUS.unsourced : STATUS[s.status] || [s.status, 'plain'];
+  const past = board.run.roles[lane.role];
+  if (past) return past.limited ? STATUS.limited : past.code !== 0 ? [`Ended with code ${past.code}`, 'bad'] : past.problems?.length ? STATUS.problems : past.sourced === 0 ? STATUS.unsourced : ['Finished', 'good'];
+  return ['Not started', 'plain'];
+}
+
+/** The agent a lane's role runs on next: what the harness says now, else the role's usual one. */
+export function laneAgent(board, lane) {
+  const r = board.agents?.roles?.[harnessRole(lane.role)];
+  if (r) return { current: r.current, default: r.default };
+  const usual = USUAL_AGENT[harnessRole(lane.role)] || 'claude';
+  return { current: usual, default: usual };
+}
+
+/** A sign-in or install the person has to do first: from a refusal, or from the run that stopped on it. */
+export function setupProblem(lane) {
+  const s = lane.session;
+  return [lane.refusal, s?.status === 'failed' ? s.error : null].find((e) => e && SETUP_PROBLEMS[e.code]) || null;
+}
+
+/** What the verifier waits for: a recorded pull request, and tester-2's qa.md on the merged branch. */
+export function verifierWaits(run) {
+  const w = [];
+  if (!run.pr) w.push('a recorded pull request');
+  if (run.files?.['qa.md']?.where !== 'pr') w.push('tester-2\'s qa.md on the merged branch');
+  return w;
+}
+
+export async function startLane(board, lane, opts) {
+  lane.refusal = null;
+  try {
+    lane.session = await api.startRole(board.slug, lane.role, opts);
+    state.running.set(`${board.slug}/${lane.role}`, lane.session.status);
+    navItems();
+  } catch (e) {
+    lane.refusal = e;
+  }
+  drawLane(board, lane);
+}
+
+export function drawLane(board, lane) {
+  const info = ROLE_INFO[lane.role];
+  const s = lane.session;
+  const live = s && ['starting', 'running', 'stopping'].includes(s.status);
+  const [statusText, statusKind] = laneStatus(board, lane);
+  const past = board.run.roles[lane.role];
+  const finished = s ? s.status === 'finished' : past && past.code === 0 && !past.problems?.length && !past.limited;
+  const cls = `lane${live ? ' running' : ''}${finished ? ' done' : ''}`;
+  // A lane that changes state gives a small bounce (styles.css, data-flash); not on first draw.
+  if (lane.drawn && lane.el.className !== cls && !state.info?.screenshot) {
+    lane.el.setAttribute('data-flash', '');
+    clearTimeout(lane.flashTimer);
+    lane.flashTimer = setTimeout(() => lane.el.removeAttribute('data-flash'), 600);
+  }
+  lane.el.className = cls;
+  lane.drawn = true;
+
+  const agents = laneAgent(board, lane);
+  const ranOn = s?.agent || s?.result?.agent || (s ? null : past?.agent) || agents.current;
+  const all = board.agents?.agents || ['claude', 'codex'];
+  const others = all.filter((a) => a !== ranOn);
+  const canSwitch = Boolean(board.agents);
+  // The test round writes the developer's usage file too, so only the developer's own lane shows it.
+  const used = lane.role === 'developer:test' ? null : board.usage?.[lane.role];
+  // The verifier starts once there is a pull request and tester-2's qa.md to check.
+  const waits = lane.role === 'verifier' ? verifierWaits(board.run) : [];
+  const start = actionButton(s || past ? 'Start again' : 'Start', 'Starting…', 'primary', () => startLane(board, lane), { disabled: live || waits.length > 0, 'data-action': 'start' });
+  const startOn = (a, label) => actionButton(label || `Start again on ${agentName(a)}`, 'Starting…', 'primary', () => startLane(board, lane, { agent: a }), { 'data-action': `start-on-${a}` });
+
+  // The picker: which agent this role runs on from now on (setRoleAgent). The test round follows the developer.
+  let picker = null;
+  if (canSwitch && lane.role !== 'developer:test') {
+    const select = h('select.agent-pick', { 'aria-label': `Agent for ${info.name}`, disabled: live ? true : null },
+      all.map((a) => h('option', { value: a, selected: a === agents.current ? true : null }, agentOption(board.agents, a, agents.default))));
+    const set = async (agent) => {
+      try {
+        board.agents = await api.setRoleAgent(harnessRole(lane.role), agent === agents.default ? null : agent);
+        toast(`${info.name} runs on ${agentName(agent)} from now on.`);
+      } catch (e) { toast(e.message, 'bad'); }
+      // A sign-in problem belonged to the agent it was about.
+      if (setupProblem(lane) && lane.refusal) lane.refusal = null;
+      for (const l of Object.values(board.lanes)) drawLane(board, l);
+    };
+    select.addEventListener('change', () => set(select.value));
+    picker = h('span.agent-picker', h('label.muted.small', { for: `lane-agent-${lane.role}` }, 'Agent'), select,
+      board.agents?.about?.[agents.current]?.proven === false ? h('span.chip.warn', { title: 'Nobody has run this agent end to end here yet' }, 'Not run yet') : null,
+      agents.current !== agents.default && !live
+        ? h('button.link.small', { type: 'button', 'data-action': 'agent-default', onclick: () => set(agents.default) }, `Back to ${agentName(agents.default)}`) : null);
+    select.id = `lane-agent-${lane.role}`;
+  }
+  const stop = live ? actionButton('Stop', 'Stopping…', 'danger', async () => {
+    try { await api.stopRole(board.slug, lane.role); } catch (e) { lane.refusal = e; drawLane(board, lane); }
+  }, { disabled: s.status === 'stopping', 'data-action': 'stop' }) : null;
+
+  const parts = [];
+  const setup = live ? null : setupProblem(lane);
+  if (setup) parts.push(setupCard(board, lane, setup, s?.agent || agents.current));
+  if (lane.refusal && !setup) {
+    const r = REFUSALS[lane.refusal.code] || { title: 'Couldn\'t start' };
+    parts.push(h('div.msg.note', { 'data-refusal': lane.refusal.code }, h('h3', r.title), h('p', r.text || lane.refusal.message),
+      r.tab ? h('button.btn.small', { type: 'button', onclick: () => go({ name: 'run', slug: board.slug, tab: r.tab }) }, r.button) : null));
+  }
+  if (s?.error && s.status === 'failed' && !setup) parts.push(msg('bad', 'The role stopped with an error', s.error.message));
+  // The agent wasn't signed in (it answered 401): say so plainly.
+  if (s?.authError && !live) {
+    parts.push(msg('bad', `${agentName(ranOn)} isn't signed in in this sandbox`,
+      `${agentName(ranOn)} answered 401 Unauthorized, so the role couldn't do its work. Sign ${agentName(ranOn)} in for this role's sandbox, then start it again${canSwitch && others.length ? `, or run it on ${agentName(others[0])} this time` : ''}.`,
+      canSwitch && others.length ? h('div.btn-row', startOn(others[0])) : null));
+  }
+  // Out of tokens: the partial work stays in the worktree for the other agent.
+  const limited = s ? s.result?.limited : past?.limited;
+  if (limited && !live) {
+    parts.push(msg('warn', `${agentName(ranOn)} ran out of tokens`,
+      `Its partial work stays in the worktree. ${canSwitch && others.length ? `Start the role again on ${agentName(others[0])} to carry on.` : 'Start it again when the tokens are back.'}`,
+      canSwitch && others.length ? h('div.btn-row', others.map((a) => startOn(a))) : null));
+  }
+  // A checker on the developer's agent can't be independent of the build.
+  if (CHECKERS.includes(lane.role) && canSwitch) {
+    const dev = board.agents.roles?.developer?.current;
+    if (dev && agents.current === dev) {
+      parts.push(msg('warn', 'Not independent of the build', `${info.name} runs on ${agentName(dev)}, the same agent as the developer, so its findings are no longer independent of the build. Switch it back to ${agentName(agents.default)} for an independent check.`));
+    }
+  }
+  // The crawler finished without citing a single page (sourced: 0): its requirements.md holds questions, not facts.
+  const sourced = s ? s.result?.sourced : past?.sourced;
+  if (sourced === 0 && !live) {
+    parts.push(msg('warn', 'Finished, nothing sourced',
+      'The crawler cited no page, so requirements.md has no requirements, only open questions. Requirements will work from the story and the instance alone. ' +
+      'If the setup check says no "firecrawl" server is registered, register it and start the crawler again.',
+      h('div.btn-row', h('button.btn.small', { type: 'button', onclick: () => go({ name: 'setup' }) }, 'Open the setup check'))));
+  }
+  const problems = s ? s.result?.problems : past?.problems;
+  if (problems?.length) parts.push(msg('bad', 'Changes were not saved', `${problems.join(' ')} Nothing from this run was committed.`));
+  if (lane.role === 'verifier' && board.verify && !live) parts.push(verdictBox(board));
+
+  const lines = s?.lines || [];
+  if (lines.length) {
+    if (lane.raw) {
+      const pre = h('pre.raw', lines.map((l) => `${l.raw}\n`).join(''));
+      parts.push(pre);
+      requestAnimationFrame(() => { pre.scrollTop = pre.scrollHeight; });
+    } else {
+      const log = h('ul.log', { 'aria-live': 'polite' });
+      for (const l of lines) for (const e of l.entries) log.append(logItem(e));
+      trimFeed(log);
+      if (!log.children.length) log.append(h('li.text', 'Waiting for the first output…'));
+      parts.push(log);
+      requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
+    }
+  } else if (!lane.refusal && !setup) {
+    parts.push(h('p.quiet.idle', waits.length ? `Starts once there is ${waits.join(' and ')}.`
+      : past ? `Last run${past.agent ? ` on ${agentName(past.agent)}` : ''} ended ${when(past.finished)}. Its output was in an earlier session of the app.` : 'Nothing yet. Press Start when the step before it is done.'));
+  }
+
+  lane.el.replaceChildren(
+    h('div.lane-head',
+      h('div.lane-title', h('span.avatar', { 'aria-hidden': 'true' }, info.mark), h('div', h('h3', info.name), h('span.lane-id', lane.role)), h(`span.chip.${statusKind}`, statusText)),
+      h('p.lane-purpose', info.purpose),
+      h('div.agent-row',
+        h('span.agent', { 'data-agent': live ? ranOn : agents.current }, h('span.agent-logo', { 'aria-hidden': 'true' }),
+          live ? `Running on ${agentName(ranOn)}` : `Runs ${agentName(agents.current)}`),
+        picker),
+      used && !live ? h('p.usage', { 'data-usage': lane.role }, usageText(used)) : null,
+      h('div.btn-row', start, stop)),
+    h('div.lane-body', parts, lines.length ? h('div.lane-foot',
+      h('span.quiet', `${lines.length} lines of output`),
+      h('button.link.small', { type: 'button', onclick: () => { lane.raw = !lane.raw; drawLane(board, lane); } }, lane.raw ? 'Show the summary' : 'Show everything')) : null),
+  );
+}
+
+/**
+ * A sign-in or install to do in a terminal before the role can run: the harness's words, its exact command with a way
+ * to run it in the story's terminal, and for an agent that isn't set up, the way back to the role's default agent.
+ */
+export function setupCard(board, lane, err, agent) {
+  const p = SETUP_PROBLEMS[err.code];
+  // The harness names the command (error.command); older ones only say it in the message.
+  const cmd = err.command || commandIn(err.message);
+  const agents = laneAgent(board, lane);
+  const back = err.code === 'NOT_SET_UP' && agents.current !== agents.default && board.agents
+    ? h('button.btn', { type: 'button', 'data-action': 'agent-default', onclick: async () => {
+      try { board.agents = await api.setRoleAgent(harnessRole(lane.role), null); toast(`${ROLE_INFO[lane.role].name} runs on ${agentName(agents.default)} again.`); } catch (e) { toast(e.message, 'bad'); }
+      lane.refusal = null; if (lane.session?.status === 'failed') lane.session.error = null;
+      drawLane(board, lane);
+    } }, `Back to ${agentName(agents.default)}`) : null;
+  return h('div.msg.warn.setup', { 'data-setup': err.code },
+    h('h3', p.title(agent)),
+    h('p', err.message),
+    cmd ? h('pre.cmd', cmd) : null,
+    h('div.btn-row',
+      cmd && state.info?.features?.pty ? h('button.btn.primary', { type: 'button', 'data-action': 'setup-run', onclick: () => runInTerminal(board.run, cmd) }, 'Run it in the terminal') : null,
+      cmd ? h('button.btn', { type: 'button', onclick: () => api.copyText(cmd).then(() => toast('Command copied.'), (e) => toast(e.message, 'bad')) }, 'Copy the command') : null,
+      back),
+    h('p.muted.small', err.code === 'SETUP_FAILED' ? 'Show everything below has the install\'s output. Press Start again to try once more.' : 'When it is done, press Start again.'));
+}
+
+/** The verifier's verdict from verify.md, set apart from the proof check: it's advice, and the gate doesn't count it. */
+export function verdictBox(board) {
+  const v = board.verify;
+  const words = verdictWords(v);
+  const all = v.of != null && v.proved === v.of;
+  return h(`div.verdict${all ? '.all' : ''}`, { 'data-verdict': v.proved != null ? `${v.proved}/${v.of}` : 'none' },
+    h('div.kicker', 'Advice, not part of the proof check'),
+    h('p.verdict-line', words.headline),
+    h('p.small', words.counts),
+    h('button.btn.small', { type: 'button', onclick: () => go({ name: 'run', slug: board.slug, tab: 'overview', file: 'verify.md' }) }, 'Read verify.md'));
+}
+
+// A long build writes thousands of lines. The app keeps the last MAX_LINES of them (as the main process does), and the
+// summary feed shows the last MAX_FEED_ITEMS entries; "Show everything" has all the lines that are kept.
+export const MAX_LINES = 3000;
+export const MAX_FEED_ITEMS = 800;
+export const EARLIER_NOTE = 'Earlier entries are hidden here. "Show everything" has the last 3,000 lines of output.';
+
+/** Drops the oldest feed entries past the cap, and says so once at the top. */
+export function trimFeed(log) {
+  const note = log.querySelector(':scope > li.earlier');
+  let over = log.children.length - (note ? 1 : 0) - MAX_FEED_ITEMS;
+  if (over <= 0) return;
+  let first = note ? note.nextElementSibling : log.firstElementChild;
+  while (over-- > 0 && first) { const next = first.nextElementSibling; first.remove(); first = next; }
+  if (!note) log.prepend(h('li.text.earlier', EARLIER_NOTE));
+}
+
+export function logItem(e) {
+  const cls = e.kind === 'feed' ? (e.icon || 'tool') : e.kind;
+  return h(`li.${cls}`, e.text);
+}
+
+api.onRole((p) => {
+  const k = `${p.slug}/${p.role}`;
+  if (p.type === 'state') {
+    const was = state.running.get(k);
+    state.running.set(k, p.session.status);
+    navItems();
+    const who = ROLE_INFO[p.role] || { name: p.role };
+    if (was && was !== p.session.status) {
+      if (p.session.status === 'finished') toast(`${who.name} finished.`);
+      else if (p.session.status === 'failed' && SETUP_PROBLEMS[p.session.error?.code]) toast(`${who.name}: ${SETUP_PROBLEMS[p.session.error.code].chip.toLowerCase()}. Its lane has the command to run.`, 'warn');
+      else if (p.session.status === 'failed' || p.session.status === 'problems') toast(`${who.name} ran into a problem. Open its lane to see why.`, 'bad');
+      else if (p.session.status === 'stopped') toast(`${who.name} stopped.`, 'note');
+      else if (p.session.status === 'limited') toast(`${who.name} ran out of tokens. Open its lane to start it on the other agent.`, 'warn');
+    }
+  }
+  const board = state.board;
+  if (!board || board.slug !== p.slug) return;
+  const lane = board.lanes[p.role];
+  if (!lane || !lane.session) return;
+  if (p.type === 'line') {
+    lane.session.lines.push(p.line);
+    if (lane.session.lines.length > MAX_LINES) lane.session.lines.splice(0, lane.session.lines.length - MAX_LINES);
+    const log = lane.el.querySelector('ul.log');
+    const raw = lane.el.querySelector('pre.raw');
+    if (log && !lane.raw) {
+      const waiting = log.querySelector('li.text:only-child');
+      if (waiting && p.line.entries.length) waiting.remove();
+      const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+      for (const e of p.line.entries) log.append(logItem(e));
+      trimFeed(log);
+      if (atBottom) log.scrollTop = log.scrollHeight;
+      const count = lane.el.querySelector('.lane-foot .quiet');
+      if (count) count.textContent = `${lane.session.lines.length} lines of output`;
+    } else if (raw && lane.raw) {
+      raw.append(`${p.line.raw}\n`);
+      // Every so often, cut the full text back to the lines that are kept.
+      if (raw.childNodes.length > MAX_LINES + 500) raw.textContent = lane.session.lines.map((l) => `${l.raw}\n`).join('');
+      raw.scrollTop = raw.scrollHeight;
+    } else {
+      drawLane(board, lane);
+    }
+  } else if (p.type === 'state') {
+    Object.assign(lane.session, { ...p.session, lines: lane.session.lines });
+    if (['finished', 'problems', 'failed', 'stopped', 'limited'].includes(p.session.status)) {
+      // The run's stage and files have changed: reload the run, then redraw the lanes.
+      api.readRun(board.slug).then((run) => {
+        if (state.board !== board) return;
+        board.run = run;
+        return loadUsage(board).then(() => { if (state.board === board) redrawBoard(board); });
+      }).catch(() => drawLane(board, lane));
+    } else {
+      drawLane(board, lane);
+    }
+  }
+});
