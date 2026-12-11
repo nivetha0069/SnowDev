@@ -122,14 +122,14 @@ export async function prepareAgent(ctx, sbx, name, agent, { role, staticMcp, ste
 }
 
 /** The command line that runs the agent headless on one prompt. */
-export function agentCommand(agent, text) {
+export function agentCommand(agent, text, { model = null } = {}) {
   switch (agent) {
     case 'codex': return ['codex', 'exec', '--json', '--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check', text];
     // The sandbox is the boundary, as for Codex: agy approves its own tool calls inside it.
     case 'agy': return [AGY, '-p', text, '--model', AGENT_SPECS.agy.model, '--output-format', 'stream-json', '--dangerously-skip-permissions'];
     // Muse picks its model from its own settings (/model at sign-in); "never" keeps Muse's own sandbox on.
     case 'muse': return [MUSE, 'exec', '--json', '--approval-mode', 'never', text];
-    default: return ['claude', '-p', text, '--output-format', 'stream-json', '--verbose'];
+    default: return ['claude', '-p', text, ...(model ? ['--model', model] : []), '--output-format', 'stream-json', '--verbose'];
   }
 }
 

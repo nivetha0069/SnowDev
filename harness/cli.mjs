@@ -74,7 +74,7 @@ async function main(argv) {
       const story = f['story-file'] ? readFileSync(f['story-file'], 'utf8') : f.story;
       const run = await h.createRun({ story, title: f.title, crawl: f.crawl !== false });
       console.log(`Started ${run.slug} in ${run.dir}`);
-      console.log(run.crawl ? `Next: check the crawl brief (cat ${run.slug} crawl-brief.md), then check-brief, then start ${run.slug} crawler.` : `Next: start ${run.slug} requirements.`);
+      console.log(run.crawl ? `Next: start ${run.slug} instance-check, read the crawl brief (cat ${run.slug} crawl-brief.md), check-brief, then start ${run.slug} crawler.` : `Next: start ${run.slug} requirements.`);
       return 0;
     }
     case 'runs': {

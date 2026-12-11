@@ -7,13 +7,14 @@ import { createHarness } from '../index.mjs';
 import { realExec, sandboxPath } from '../src/base.mjs';
 import { parseInspect } from '../src/checks.mjs';
 import { pathProblems } from '../src/roles.mjs';
+import { chosenProducts, factsJson, fillBrief, parseBuildTag } from '../src/instance.mjs';
 import { acceptanceProblems } from '../../plugins/kiwistack/scripts/check-run.mjs';
 
 const HOST = 'dev000000.service-now.com';
 const SCOPE = 'x_1234_acme_app';
 
 /** A temporary home, app repo and worktrees folder, and a harness whose sbx calls go to `sbx(args, opts)`. */
-async function setup({ sbx = () => ({ code: 0, stdout: '', stderr: '' }), resolves = true, sdkLoginEnv = async () => null } = {}) {
+async function setup({ sbx = () => ({ code: 0, stdout: '', stderr: '' }), resolves = true, sdkLoginEnv = async () => null, instanceFacts = null } = {}) {
   const base = mkdtempSync(join(tmpdir(), 'snowdev-harness-'));
   const home = join(base, 'home');
   const app = join(base, 'app');
@@ -35,6 +36,7 @@ async function setup({ sbx = () => ({ code: 0, stdout: '', stderr: '' }), resolv
     now: () => new Date('2026-12-07T10:00:00Z'),
     resolveHost: async (host) => { if (!resolves) throw new Error(`no ${host}`); },
     sdkLoginEnv,
+    ...(instanceFacts ? { instanceFacts } : {}),
   });
   await h.saveSettings({ appRepo: app, worktrees: join(base, 'worktrees'), kiwiRoot: join(import.meta.dirname, '..', '..') });
   await realExec('git', ['init', app]);
@@ -135,7 +137,7 @@ test('createRun makes the story branch, the run folder and a crawl brief without
 test('the crawl brief needs a person to check it, and refuses a brief that still names the instance', async () => {
   const { h } = await setup();
   const run = await h.createRun({ story: 'Leave requests in HR', title: 'Leave requests' });
-  await assert.rejects(h.startRole(run.slug, 'crawler'), { code: 'BRIEF_NOT_CHECKED' });
+  await assert.rejects(h.startRole(run.slug, 'crawler'), { code: 'NO_INSTANCE_CHECK' });
   const brief = await h.readRunFile(run.slug, 'crawl-brief.md');
   await assert.rejects(h.checkCrawlBrief(run.slug, { name: 'Nivetha', text: `${brief}\nOn ${HOST}` }), { code: 'PRIVATE_DETAIL' });
   const ok = await h.checkCrawlBrief(run.slug, { name: 'Nivetha' });
@@ -170,7 +172,7 @@ test('a scope run can turn the crawl on: the brief is written from the document,
   const brief = await h.readRunFile(run.slug, 'crawl-brief.md');
   assert.match(brief, /## S1 Intake/);
   assert.doesNotMatch(brief, new RegExp(HOST.replace(/\./g, '\\.')));
-  await assert.rejects(h.startRole(run.slug, 'crawler'), { code: 'BRIEF_NOT_CHECKED' });
+  await assert.rejects(h.startRole(run.slug, 'crawler'), { code: 'NO_INSTANCE_CHECK' });
 });
 
 test('sign-off: criteria parse, the line matches the proof gate, and the -dev and -acceptance branches appear', async () => {
@@ -832,4 +834,59 @@ test('sandboxesOf lists a run\'s sandboxes without starting them, and checks sig
   assert.equal(checked.find((r) => r.role === 'tester-1').signedIn, true, 'the fake Codex is signed in');
   assert.equal(checked.find((r) => r.role === 'verifier' && r.agent === 'muse').setUp, false);
   assert.equal(checked.find((r) => r.role === 'developer').signedIn, null, 'a missing sandbox is not checked');
+});
+
+test('the instance check reads the build tag and fills the brief with the release and chosen products, never custom apps', () => {
+  assert.deepEqual(parseBuildTag('glide-australia-02-11-2026__patch5cw49-11-25-2026'), { family: 'Australia', date: '02-11-2026', patch: 5 });
+  assert.deepEqual(parseBuildTag('something else'), { family: null, date: null, patch: null });
+  const md = '# Instance check\n\n## Products for this story\n- ITSM Workspace 1.0.0: agents work incidents here\n- x_9999_client_app 1.0: custom\n- Made-up Product 2.0: invented\n- ITSM Workspace 1.0.0: again\n\n## Not readable\n- nothing\n';
+  const products = [{ name: 'ITSM Workspace', scope: 'sn_itsm_workspace', version: '1.0.0' }, { name: 'ITSM', scope: 'sn_itsm', version: '2.0' }];
+  // Only products in the facts, as name and version: the model's reasons and anything invented stay out of the brief.
+  assert.deepEqual(chosenProducts(md, products), ['ITSM Workspace 1.0.0']);
+  assert.deepEqual(JSON.parse(factsJson({ release: { family: 'Australia' }, timezone: 'UTC', notReadable: [], products })).products, products);
+  const brief = 'Checked by:\n\nRelease family: <from sn_instance_info, e.g. Zurich>\nURLs:\n- none given\n';
+  const once = fillBrief(brief, { release: { family: 'Australia', patch: 5 }, products: chosenProducts(md, products) });
+  assert.match(once.text, /^Release family: Australia \(patch 5\)$/m);
+  assert.match(once.text, /^Installed products:\n- ITSM Workspace 1\.0\.0/m);
+  // Filling again replaces the list rather than adding a second one.
+  const twice = fillBrief(once.text, { release: { family: 'Australia', patch: 5 }, products: ['Employee Center 6.0'] });
+  assert.equal((twice.text.match(/Installed products:/g) || []).length, 1);
+  assert.match(twice.text, /- Employee Center 6\.0\n/);
+  assert.doesNotMatch(twice.text, /ITSM Workspace/);
+});
+
+test('startRole runs the instance check on Sonnet with the facts the harness read, and the crawler waits for it', async () => {
+  let roleDir;
+  const facts = {
+    release: { tag: 'glide-australia-02-11-2026__patch5', family: 'Australia', date: '02-11-2026', patch: 5 },
+    timezone: 'Europe/London',
+    products: [{ name: 'ITSM Workspace', scope: 'sn_itsm_workspace', version: '1.0.0' }],
+    notReadable: [],
+  };
+  const { h, calls } = await setup({
+    instanceFacts: async () => facts,
+    sbx: fakeSbx(() => writeFileSync(join(roleDir, 'instance.md'),
+      `# Instance check\n\nRelease: Australia (patch 5)\n\n## Products for this story\n- ITSM Workspace 1.0.0: agents work incidents\n- Report for ${HOST}\n\n## Not readable\n- nothing\n`)),
+  });
+  const run = await h.createRun({ story: 'Leave requests in HR', title: 'Leave requests' });
+  roleDir = join(h.ctx.home, '..', 'worktrees', run.slug, 'roles', 'instance-check');
+  await h.checkCrawlBrief(run.slug, { name: 'Nivetha' });
+  const logs = [];
+  const result = await (await h.startRole(run.slug, 'instance-check', { onLog: (l) => logs.push(l) })).done;
+  assert.equal(result.code, 0);
+  assert.deepEqual(result.problems, []);
+  const exec = calls.find((c) => c.args[0] === 'exec' && c.args.includes('claude'));
+  assert.equal(exec.args[exec.args.indexOf('--model') + 1], 'claude-sonnet-5-5');
+  assert.ok(!calls.some((c) => c.args[0] === 'create' && c.args.includes('kiwi-sn-readonly')), 'the instance check gets no ServiceNow server');
+  assert.deepEqual(JSON.parse(await h.readRunFile(run.slug, 'instance.json')), facts);
+  const brief = await h.readRunFile(run.slug, 'crawl-brief.md');
+  assert.match(brief, /^Release family: Australia \(patch 5\)$/m);
+  assert.match(brief, /^- ITSM Workspace 1\.0\.0$/m);
+  assert.doesNotMatch(brief, /agents work incidents|Report for/);
+  assert.ok(!brief.includes(HOST), 'a line that is not a product never reaches the brief');
+  // The brief changed after it was checked, so it needs checking again before the crawl.
+  assert.match(brief, /^Checked by:\s*$/m);
+  assert.ok(logs.some((l) => /check it again/.test(l)));
+  assert.equal((await h.readRun(run.slug)).stage, 'instance-checked');
+  await assert.rejects(h.startRole(run.slug, 'crawler'), { code: 'BRIEF_NOT_CHECKED' });
 });

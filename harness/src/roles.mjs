@@ -6,9 +6,15 @@ import { pathToFileURL } from 'node:url';
 import { AGENTS, HarnessError, git, loadSettings, sandboxPath, saveSettings, sbxPath } from './base.mjs';
 import { AGENT_SPECS, agentCommand, prepareAgent, readUsageLine, signInStatus, usageRecord } from './agents.mjs';
 import { registerServer } from './checks.mjs';
+import { collectInstanceFacts, chosenProducts, factsJson, fillBrief, releaseLine } from './instance.mjs';
+import { redact } from './runs.mjs';
 import { briefChecked, changedFiles, commitRunFolder, devCommit, fixRoundLimit, lastInstall, readAcceptance, readRun, runPaths, treeCommit, updateMeta } from './runs.mjs';
 
 export const ROLES = {
+  // The instance check runs first. The harness reads the instance's release and installed ServiceNow products (reads
+  // only, no model); a smaller model with no instance and no web picks the products that matter for the story. Both
+  // go into instance.md and the crawl brief, so the crawler searches the right release.
+  'instance-check': { agent: 'claude', model: 'claude-sonnet-5-5', server: null, folder: 'instance-check', tree: null },
   crawler: { agent: 'claude', server: null, folder: 'crawler', tree: null },
   requirements: { agent: 'claude', server: 'kiwi-sn-readonly', folder: 'requirements', tree: 'story' },
   // sdkLogin: the developer gets a now-sdk login when the kiwistack instance has an "sdk" block (see sdkLoginEnv).
@@ -38,6 +44,7 @@ export function pathProblems(role, slug, paths) {
     'tester-2': (p) => p === `${run}qa.md`,
     reviewer: (p) => p.startsWith(run),
     verifier: (p) => p === `${run}verify.md`,
+    'instance-check': (p) => [`${run}instance.json`, `${run}instance.md`, `${run}crawl-brief.md`].includes(p),
   }[role];
   if (!allowed) return [];
   return paths.filter((p) => !allowed(p)).map((p) => `${role} changed ${p}, which isn't its to change.`);
@@ -129,6 +136,8 @@ function prompt(ctx, role, slug, settings, roleDirInBox, { agent = ROLES[role].a
     `KIWI_ROOT is ${kiwi}. The app repo is ${settings.sandboxRoot}; the run folder is ${run}. ` +
     `Give every file argument to a sn_* tool as an absolute path under ${settings.sandboxRoot}.`;
   return {
+    'instance-check': `Your role file is CLAUDE.md in your working folder (${roleDirInBox}): read it first and follow it. ` +
+      'Read instance.json in your working folder, and crawl-brief.md there if there is one. Write instance.md next to them, then stop.',
     crawler: `Your role file is CLAUDE.md in your working folder (${roleDirInBox}): read it first and follow it. KIWI_ROOT is ${kiwi}. ` +
       `Your brief is crawl-brief.md in your working folder. Write requirements.md next to it, then stop.`,
     requirements: scope
@@ -211,6 +220,13 @@ function prepareRoleFolder(ctx, slug, role, settings, agent = ROLES[role].agent)
   if (!existsSync(join(src, own)) && other) copyFileSync(join(src, other), join(dir, own));
   if (existsSync(join(src, 'settings.json'))) copyFileSync(join(src, 'settings.json'), join(dir, '.claude', 'settings.json'));
   if (role === 'crawler') copyFileSync(join(p.runDir('story'), 'crawl-brief.md'), join(dir, 'crawl-brief.md'));
+  if (role === 'instance-check') {
+    // The role sees the facts and, when the run has one, the crawl brief (already stripped of private details).
+    copyFileSync(join(p.runDir('story'), 'instance.json'), join(dir, 'instance.json'));
+    const brief = join(p.runDir('story'), 'crawl-brief.md');
+    if (existsSync(brief)) copyFileSync(brief, join(dir, 'crawl-brief.md'));
+    rmSync(join(dir, 'instance.md'), { force: true });
+  }
   return dir;
 }
 
@@ -219,6 +235,9 @@ function preconditions(ctx, slug, role, round) {
   const p = runPaths(ctx, slug);
   if (role === 'crawler') {
     if (!run.crawl) throw new HarnessError('NO_CRAWL', 'The crawl is off for this run.');
+    if (!existsSync(join(p.runDir('story'), 'instance.md'))) {
+      throw new HarnessError('NO_INSTANCE_CHECK', 'Run the instance check first: it puts the instance\'s release and installed products in the crawl brief, so the crawler reads the right docs.');
+    }
     const brief = readFileSync(join(p.runDir('story'), 'crawl-brief.md'), 'utf8');
     if (!briefChecked(brief)) throw new HarnessError('BRIEF_NOT_CHECKED', 'A person has to check the crawl brief first: it is all the crawler sees, so it must carry nothing private.');
   }
@@ -313,6 +332,14 @@ export async function startRole(ctx, slug, role, { onLog = () => {}, round = nul
   };
 
   const done = (async () => {
+    let facts = null;
+    if (role === 'instance-check') {
+      onLog('> reading the instance: release and installed ServiceNow products (reads only)');
+      facts = await collectInstanceFacts(ctx, settings);
+      writeFileSync(join(p.runDir('story'), 'instance.json'), factsJson(facts));
+      onLog(`> release ${releaseLine(facts.release) || 'unknown'}, ${facts.products.length} ServiceNow products active` +
+        (facts.notReadable.length ? `; couldn't read ${facts.notReadable.map((n) => n.split(':')[0]).join(', ')}` : ''));
+    }
     const roleDir = prepareRoleFolder(ctx, slug, role, settings, agent);
     if (agent !== spec.agent) onLog(`> ${role} runs on ${agent} this time (its default is ${spec.agent})`);
     // The testers and the reviewer are on another model than the builder so they don't share its blind spots.
@@ -374,7 +401,7 @@ export async function startRole(ctx, slug, role, { onLog = () => {}, round = nul
       // the default instance, go only into this role's agent process, and are never logged.
       for (const [k, v] of Object.entries(login)) env.push('-e', `${k}=${v}`);
     }
-    const agentArgs = agentCommand(agent, text);
+    const agentArgs = agentCommand(agent, text, { model: agent === spec.agent ? spec.model : null });
     let limitLine = null;
     // Usage as each agent reports it: Claude's final result line (with a price), Codex's turns, agy's result event.
     const tally = {};
@@ -397,6 +424,25 @@ export async function startRole(ctx, slug, role, { onLog = () => {}, round = nul
     // The crawler writes next to its brief; the run folder gets a copy.
     if (role === 'crawler' && existsSync(join(roleDir, 'requirements.md'))) {
       copyFileSync(join(roleDir, 'requirements.md'), join(p.runDir('story'), 'requirements.md'));
+    }
+    // The instance check: its notes go to the run folder, and the release and chosen products into the crawl brief.
+    // A brief someone already checked has changed, so it needs checking again.
+    if (role === 'instance-check') {
+      const md = join(roleDir, 'instance.md');
+      if (existsSync(md)) {
+        copyFileSync(md, join(p.runDir('story'), 'instance.md'));
+        const briefFile = join(p.runDir('story'), 'crawl-brief.md');
+        if (existsSync(briefFile)) {
+          const before = readFileSync(briefFile, 'utf8');
+          const products = chosenProducts(readFileSync(md, 'utf8'), facts.products).map((l) => redact(ctx, l));
+          let { text: after, changed } = fillBrief(before, { release: facts.release, products });
+          if (changed && briefChecked(before)) {
+            after = after.replace(/^Checked by:.*$/m, 'Checked by:');
+            onLog('! the crawl brief changed after it was checked: check it again before the crawl');
+          }
+          if (changed) writeFileSync(briefFile, after);
+        }
+      } else onLog('! the instance check wrote no instance.md');
     }
     // A crawl that opened no page still exits 0. Count what it sourced, so "finished" does not hide an empty crawl.
     let sourced = null;

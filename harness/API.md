@@ -54,11 +54,13 @@ A run is a folder `.kiwi/runs/<slug>/` in the app repo, as in kiwi-team.
 - `readRunFile(slug, name) -> string`: one file from the run folder, from whichever branch has it.
 - `checkCrawlBrief(slug, { name, text? }) -> { text, checked: { name, date } }`: saves the brief (when `text` is
   given) and writes `Checked by: <name>, YYYY-MM-DD`. Refused (`PRIVATE_DETAIL`) while it names an instance host or
-  scope. The crawler won't start until a person has checked the brief (`BRIEF_NOT_CHECKED`).
+  scope. The crawler won't start until the instance check has run (`NO_INSTANCE_CHECK`) and a person has checked the
+  brief (`BRIEF_NOT_CHECKED`). The instance check rewrites the brief and clears a `Checked by:` line, so check the
+  brief after it.
 - `listRuns() -> RunSummary[]`, newest first. `RunSummary = { slug, title, created, stage }`.
 - `readRun(slug) -> Run`. `Run = { slug, dir, title, created, crawl, stage, branches, roles, files: { [name]: { size, modified, where } } }`.
   `roles[role] = { code, finished, problems }` once a role has run.
-- `stage` is derived from the files: `new`, `crawled`, `criteria` (acceptance.md written), `signed-off`, `building`,
+- `stage` is derived from the files: `new`, `instance-checked` (instance.md written), `crawled`, `criteria` (acceptance.md written), `signed-off`, `building`,
   `testing`, `reviewing`, `gated`, `done`.
 
 ## Acceptance
@@ -115,12 +117,17 @@ A run is a folder `.kiwi/runs/<slug>/` in the app repo, as in kiwi-team.
 - `startRole(slug, role, { onLog }) -> { done: Promise<{ code, agent, problems, needsInstall, limited }>, stop() }`.
   `limited` is true when the agent stopped because its tokens ran out. The log then names the agent to switch to;
   the partial work stays in the worktree for it. `needsInstall`
-  is true when the developer changed source and had no now-sdk login: install, `recordInstall`, then the test round. `role` is `crawler`,
+  is true when the developer changed source and had no now-sdk login: install, `recordInstall`, then the test round. `role` is
+  `instance-check` (first; Claude on Sonnet 5.5, `claude-sonnet-5-5`, unless another agent is set. The harness reads the
+  default instance on the host first, reads only: the build tag, time zone and active ServiceNow applications, into
+  `instance.json`. The model, with no instance, web or shell, writes `instance.md`. The harness then writes the release
+  and the chosen products, checked against `instance.json`, into `crawl-brief.md`. Refusals: `PRODUCTION` when the instance
+  has `glide.installation.production=true`, `INSTANCE_UNREACHABLE`), `crawler`,
   `requirements`, `developer`, `tester-1`, `tester-2`, `reviewer` or `verifier` (on `agy`, Gemini 4 Neon, or `muse`,
   Muse Wonder: pass `{ agent }` or use `setRoleAgent`; it writes `verify.md`, advisory, and needs `qa.md` in the pr
   run folder). `onLog(line)` streams progress lines (`> ...`)
   and the agent's JSON output lines. `problems` lists paths the role changed outside its own; then nothing is
-  committed. Refusals: `BRIEF_NOT_CHECKED`, `NOT_SIGNED_OFF`, `NO_BRANCH` (`tester-2` before a merge), `NO_PR`
+  committed. Refusals: `NO_INSTANCE_CHECK`, `BRIEF_NOT_CHECKED`, `NOT_SIGNED_OFF`, `NO_BRANCH` (`tester-2` before a merge), `NO_PR`
   (`reviewer` before `recordPr`), `NOT_INSTALLED`, `BAD_INPUT` (a round the role doesn't have), `NOT_SIGNED_IN` (a Codex
   or agy sandbox not yet signed in), `NOT_SET_UP` (muse not installed in its sandbox: a person installs it) and
   `SETUP_FAILED` (installing agy failed). These three carry `error.command`, the command the person runs in a

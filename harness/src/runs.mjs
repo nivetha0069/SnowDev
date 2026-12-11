@@ -174,6 +174,7 @@ export function stageOf(files, acceptanceText) {
   if (acceptanceText && parseAcceptance(acceptanceText).signedOff) return 'signed-off';
   if (has('acceptance.md')) return 'criteria';
   if (has('requirements.md')) return 'crawled';
+  if (has('instance.md')) return 'instance-checked';
   return 'new';
 }
 
