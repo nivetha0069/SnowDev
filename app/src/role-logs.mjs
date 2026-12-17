@@ -1,6 +1,6 @@
-// Each role's output, kept on disk so a story's lanes can show it after Stott restarts.
+// Each role's output, kept on disk so a story's lanes can show it after kiwistack restarts.
 //
-// The files live in Stott's own data folder, never in the story's worktrees: the run folder is committed onto the
+// The files live in kiwistack's own data folder, never in the story's worktrees: the run folder is committed onto the
 // pull request branch (the proof check commits it), so a log there would be published with the pull request and
 // would make the merge refuse a dirty tree.
 //

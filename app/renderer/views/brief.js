@@ -58,7 +58,7 @@ export async function tabBrief(body, ctx) {
   body.append(...[status, noInstance, fromScope].filter(Boolean), h('div.grid-2',
     h('div.card',
       h('h2', 'The brief'),
-      h('p.muted.small', 'This file is all the crawler sees. Stott has already taken out the instance address, the app scope, email addresses and record IDs it could recognise.'),
+      h('p.muted.small', 'This file is all the crawler sees. kiwistack has already taken out the instance address, the app scope, email addresses and record IDs it could recognise.'),
       editor, dirty),
     h('div',
       h('div.card',

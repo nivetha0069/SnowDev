@@ -1,31 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512">
-  <!-- The app icon: SnowDev's mark (renderer/img/snowdev.svg) on its purple tile. Rendered to icon.png and icon.ico. -->
-  <defs>
-    <radialGradient id="tile" cx="30%" cy="20%" r="85%">
-      <stop offset="0" stop-color="#6d32e0"/>
-      <stop offset="0.6" stop-color="#2a1457"/>
-      <stop offset="1" stop-color="#0b0614"/>
-    </radialGradient>
-  </defs>
-  <rect x="1" y="1" width="62" height="62" rx="14" fill="url(#tile)"/>
-  <rect x="1.5" y="1.5" width="61" height="61" rx="13.5" fill="none" stroke="#ffffff" stroke-opacity="0.16"/>
-  <defs>
-    <linearGradient id="sd-heat" gradientUnits="userSpaceOnUse" x1="6" y1="48" x2="56" y2="12">
-      <stop offset="0" stop-color="#ff2d2d"/><stop offset="0.5" stop-color="#ff7a1f"/><stop offset="1" stop-color="#ffc23d"/>
-    </linearGradient>
-  </defs>
-  <g transform="translate(32 32) scale(0.9) translate(-32 -32)">
-    <g transform="translate(2 5)">
-      <path d="M1 30.5H9.5M-1 35.5H6.5M3 25.5H11" fill="none" stroke="#ff8a1f" stroke-width="1.7" stroke-linecap="round" opacity="0.85"/>
-      <path d="M39 33L43 39.5L49 43L49.5 44.5L47.5 44.8L41.5 41L36.5 34.5ZM24 35L15 45.5L9.5 50L8 48.8L13 43.5L20 34Z" fill="url(#sd-heat)" opacity="0.55"/>
-      <path d="M53 21L49 24L44 23.5L41 30L47 33L54 37L55 38.5L53 39.5L45 35.5L40 34L31 35.5L25 36.5L14 42L6 46.5L5 45L12 40L17 35L15 31L11 29.5L12 28L16 29L26 27L36 25L41 20L44 16L47 14.5L50 16.5Z" fill="url(#sd-heat)" stroke="url(#sd-heat)" stroke-width="0.8" stroke-linejoin="round"/>
-      <path d="M44 23.5L41 30L36.5 31L38.5 25L41 20Z" fill="#ffe27a" opacity="0.6"/>
-      <path d="M40 34L31 35.5L25 36.5L30 33L38 31.5Z" fill="#ffe27a" opacity="0.45"/>
-      <path d="M16 29L26 27L36 25L30 29.5L18 31.5Z" fill="#6b0d2a" opacity="0.35"/>
-      <path d="M11 29.5L12 28L16 29L15 31Z" fill="#1b0b3f" opacity="0.7"/>
-      <path d="M47.6 17.6L52.3 21.4" stroke="#1b0b3f" stroke-width="0.9" stroke-linecap="round" opacity="0.55"/>
-      <circle cx="47.4" cy="17.4" r="1" fill="#1b0b3f"/>
-      <path d="M45.5 15.5C43 10 39 7.5 34 7M48 15C46.5 9.5 43 6.5 38.5 5.5" fill="none" stroke="#c6f432" stroke-width="2.5" stroke-linecap="round"/>
-    </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="512" height="512">
+  <!-- kiwistack's mark: a kiwi slice on its lime tile, as in plugins/kiwistack/.claude-plugin/icon.png. The app icon
+       (rendered to icon.png and icon.ico) and the sidebar mark (renderer/img/kiwistack.svg is this same file). -->
+  <rect width="1024" height="1024" rx="208" fill="#bef248"/>
+  <circle cx="512" cy="512" r="370" fill="#6e4a2a"/>
+  <circle cx="512" cy="512" r="340" fill="#78be34"/>
+  <circle cx="512" cy="512" r="274" fill="#a9dc54"/>
+  <path d="M608.0 512.0L770.0 512.0 M604.7 532.7L761.2 578.8 M595.1 552.0L735.4 641.0 M579.9 568.6L694.4 694.4 M560.0 581.3L641.0 735.4 M536.8 589.3L578.8 761.2 M512.0 592.0L512.0 770.0 M487.2 589.3L445.2 761.2 M464.0 581.3L383.0 735.4 M444.1 568.6L329.6 694.4 M428.9 552.0L288.6 641.0 M419.3 532.7L262.8 578.8 M416.0 512.0L254.0 512.0 M419.3 491.3L262.8 445.2 M428.9 472.0L288.6 383.0 M444.1 455.4L329.6 329.6 M464.0 442.7L383.0 288.6 M487.2 434.7L445.2 262.8 M512.0 432.0L512.0 254.0 M536.8 434.7L578.8 262.8 M560.0 442.7L641.0 288.6 M579.9 455.4L694.4 329.6 M595.1 472.0L735.4 383.0 M604.7 491.3L761.2 445.2" stroke="#d6f2a4" stroke-width="8" stroke-linecap="butt"/>
+  <ellipse cx="512" cy="512" rx="111" ry="89" fill="#f9f7e2"/>
+  <g fill="#1b1712">
+    <ellipse cx="531.2" cy="377.0" rx="16" ry="30" transform="rotate(3.3 531.2 377.0)"/>
+    <ellipse cx="598.2" cy="397.4" rx="16" ry="30" transform="rotate(12.7 598.2 397.4)"/>
+    <ellipse cx="648.1" cy="440.5" rx="16" ry="30" transform="rotate(12.5 648.1 440.5)"/>
+    <ellipse cx="671.1" cy="497.8" rx="16" ry="30" transform="rotate(2.9 671.1 497.8)"/>
+    <ellipse cx="662.6" cy="557.9" rx="16" ry="30" transform="rotate(-8.9 662.6 557.9)"/>
+    <ellipse cx="624.3" cy="608.9" rx="16" ry="30" transform="rotate(-14.0 624.3 608.9)"/>
+    <ellipse cx="563.7" cy="640.7" rx="16" ry="30" transform="rotate(-8.6 563.7 640.7)"/>
+    <ellipse cx="492.8" cy="647.0" rx="16" ry="30" transform="rotate(3.3 492.8 647.0)"/>
+    <ellipse cx="425.8" cy="626.6" rx="16" ry="30" transform="rotate(12.7 425.8 626.6)"/>
+    <ellipse cx="375.9" cy="583.5" rx="16" ry="30" transform="rotate(12.5 375.9 583.5)"/>
+    <ellipse cx="352.9" cy="526.2" rx="16" ry="30" transform="rotate(2.9 352.9 526.2)"/>
+    <ellipse cx="361.4" cy="466.1" rx="16" ry="30" transform="rotate(-8.9 361.4 466.1)"/>
+    <ellipse cx="399.7" cy="415.1" rx="16" ry="30" transform="rotate(-14.0 399.7 415.1)"/>
+    <ellipse cx="460.3" cy="383.3" rx="16" ry="30" transform="rotate(-8.6 460.3 383.3)"/>
   </g>
 </svg>

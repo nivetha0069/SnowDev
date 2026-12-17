@@ -1,4 +1,4 @@
-// What Stott tells a person about a role (or the merge) that ended while its window wasn't in front: a Windows
+// What kiwistack tells a person about a role (or the merge) that ended while its window wasn't in front: a Windows
 // notification from main.mjs. No Electron here, so the tests can read it.
 
 export const LANE_NAMES = {

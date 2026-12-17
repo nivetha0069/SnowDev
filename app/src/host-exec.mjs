@@ -1,6 +1,6 @@
 // The harness runs some commands with "this node" (process.execPath): npm's own script and now-sdk build, when it
-// merges a story's branches. Inside Stott, process.execPath is Stott.exe (or electron.exe), which is not a Node.js:
-// Stott.exe has run-as-node switched off (tools/package-win.mjs). So Stott gives the harness an exec that runs those
+// merges a story's branches. Inside kiwistack, process.execPath is kiwistack.exe (or electron.exe), which is not a Node.js:
+// kiwistack.exe has run-as-node switched off (tools/package-win.mjs). So kiwistack gives the harness an exec that runs those
 // on the computer's own Node.js, found on PATH, and says plainly when there is none. Everything else goes through
 // unchanged.
 import { existsSync } from 'node:fs';
@@ -27,8 +27,8 @@ export function npmBeside(node, exists = existsSync) {
   return [join(dir, 'node_modules', 'npm', 'bin', 'npm-cli.js'), join(dir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js')].find((p) => exists(p)) || null;
 }
 
-const NO_NODE = "Node.js isn't installed on this computer (there is no node on PATH). Merging builds the story with npm and now-sdk on this computer, so it needs Node.js: install it, restart Stott, then merge again.";
-const NO_NPM = (node) => `npm wasn't found beside ${node}. Reinstall Node.js with npm, restart Stott, then merge again.`;
+const NO_NODE = "Node.js isn't installed on this computer (there is no node on PATH). Merging builds the story with npm and now-sdk on this computer, so it needs Node.js: install it, restart kiwistack, then merge again.";
+const NO_NPM = (node) => `npm wasn't found beside ${node}. Reinstall Node.js with npm, restart kiwistack, then merge again.`;
 
 /**
  * An exec for createHarness. Under Electron, a command for process.execPath runs on the host's node, and a bare

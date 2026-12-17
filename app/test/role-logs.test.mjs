@@ -8,7 +8,7 @@ import { createBackend } from '../src/backend.mjs';
 import { createRoleLogs, laneFile, MAX_READ_LINES } from '../src/role-logs.mjs';
 
 const settle = (ms = 30) => new Promise((res) => setTimeout(res, ms));
-const tmp = () => mkdtempSync(join(tmpdir(), 'stott-logs-'));
+const tmp = () => mkdtempSync(join(tmpdir(), 'kiwistack-logs-'));
 
 test('a lane id with a colon is a plain file name, and paths can\'t leave the folder', () => {
   assert.equal(laneFile('developer:fix'), 'developer.fix.jsonl');

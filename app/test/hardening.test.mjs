@@ -10,8 +10,8 @@ const settle = () => new Promise((res) => setTimeout(res, 20));
 test('under Electron, the harness\'s "this node" and npm run on the host\'s node; other commands are untouched', async () => {
   const calls = [];
   const base = async (cmd, args) => { calls.push([cmd, ...args]); return { code: 0, stdout: '', stderr: '' }; };
-  const exec = createHostExec({ base, self: 'C:\\Stott\\Stott.exe', electron: true, findNode: () => 'C:\\node\\node.exe', findNpm: () => 'C:\\node\\npm-cli.js' });
-  await exec('C:\\Stott\\Stott.exe', ['sdk.js', 'build']);
+  const exec = createHostExec({ base, self: 'C:\\kiwistack\\kiwistack.exe', electron: true, findNode: () => 'C:\\node\\node.exe', findNpm: () => 'C:\\node\\npm-cli.js' });
+  await exec('C:\\kiwistack\\kiwistack.exe', ['sdk.js', 'build']);
   await exec('npm', ['ci']);
   await exec('git', ['status']);
   assert.deepEqual(calls, [
@@ -21,14 +21,14 @@ test('under Electron, the harness\'s "this node" and npm run on the host\'s node
   ]);
 });
 
-test('with no node on the computer, a node command fails with a plain reason instead of starting Stott again', async () => {
+test('with no node on the computer, a node command fails with a plain reason instead of starting kiwistack again', async () => {
   let ran = false;
-  const exec = createHostExec({ base: async () => { ran = true; return { code: 0 }; }, self: 'Stott.exe', electron: true, findNode: () => null });
-  const r = await exec('Stott.exe', ['x.js']);
+  const exec = createHostExec({ base: async () => { ran = true; return { code: 0 }; }, self: 'kiwistack.exe', electron: true, findNode: () => null });
+  const r = await exec('kiwistack.exe', ['x.js']);
   assert.equal(r.code, -1);
   assert.match(r.stderr, /Node\.js isn't installed/);
   assert.equal(ran, false);
-  const n = await createHostExec({ base: async () => ({ code: 0 }), self: 'Stott.exe', electron: true, findNode: () => 'C:\\n\\node.exe', findNpm: () => null })('npm', ['ci']);
+  const n = await createHostExec({ base: async () => ({ code: 0 }), self: 'kiwistack.exe', electron: true, findNode: () => 'C:\\n\\node.exe', findNpm: () => null })('npm', ['ci']);
   assert.match(n.stderr, /npm wasn't found/);
 });
 

@@ -64,7 +64,7 @@ Signed off:
 /** The now-sdk demo mode runs: no file, the demo's exec answers for it. */
 const DEMO_SDK = 'now-sdk (demo)';
 /** The demo app repository's origin: made up, and never contacted. */
-export const DEMO_ORIGIN = 'https://github.com/example/stott-demo-app.git';
+export const DEMO_ORIGIN = 'https://github.com/example/kiwistack-demo-app.git';
 
 /** What the instance check "reads" in demo mode: no instance is touched (ctx.instanceFacts replaces the read). */
 export const DEMO_FACTS = {
@@ -471,7 +471,7 @@ function fakeSbx({ settings, delay }) {
  */
 export async function createDemo({ delay = 450, seed = true, base } = {}) {
   // The long form of the temp folder: Windows often gives an 8.3 short name (C:\Users\NAME~1\...).
-  base = base || mkdtempSync(join(realpathSync.native(tmpdir()), 'Stott demo '));
+  base = base || mkdtempSync(join(realpathSync.native(tmpdir()), 'kiwistack demo '));
   const home = join(base, 'home');
   const appRepo = join(base, 'app repo');
   const worktrees = join(base, 'story worktrees');
@@ -486,10 +486,10 @@ export async function createDemo({ delay = 450, seed = true, base } = {}) {
   const exec = async (cmd, args = [], opts = {}) => {
     // Nothing reaches a remote: a push (the pull request step), fetch or pull answers here without the network.
     if (cmd === 'git' && args.some((a) => ['push', 'fetch', 'pull', 'ls-remote'].includes(a))) {
-      if (args.includes('push')) opts.onLine?.('To https://github.com/example/stott-demo-app.git (demo: nothing is pushed)');
+      if (args.includes('push')) opts.onLine?.('To https://github.com/example/kiwistack-demo-app.git (demo: nothing is pushed)');
       return ok('');
     }
-    if (cmd === 'git') return realExec('git', ['-c', 'user.name=Stott demo', '-c', 'user.email=demo@stott.invalid', ...args], opts);
+    if (cmd === 'git') return realExec('git', ['-c', 'user.name=kiwistack demo', '-c', 'user.email=demo@kiwistack.invalid', ...args], opts);
     if (/sbx/i.test(cmd)) return fake.sbx(args, opts);
     if (/^where(\.exe)?$|^which$/.test(cmd)) return args[0] === 'claude' ? ok('C:\\Program Files\\Claude\\claude.exe (demo)') : fail('not found');
     if (/powershell/i.test(cmd)) return ok('1');
@@ -508,7 +508,7 @@ export async function createDemo({ delay = 450, seed = true, base } = {}) {
     // gh: no pull request is really opened.
     if (cmd === 'gh') {
       if (args[0] === 'pr' && args[1] === 'list') return ok(demoPr || '');
-      if (args[0] === 'pr' && args[1] === 'create') { demoPr = 'https://github.com/example/stott-demo-app/pull/1'; return ok(`${demoPr}\n`); }
+      if (args[0] === 'pr' && args[1] === 'create') { demoPr = 'https://github.com/example/kiwistack-demo-app/pull/1'; return ok(`${demoPr}\n`); }
       if (args[0] === 'pr' && args[1] === 'comment') return ok('');
       if (args[0] === 'repo') return ok('main');
     }

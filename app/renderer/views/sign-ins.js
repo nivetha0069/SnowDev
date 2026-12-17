@@ -24,7 +24,7 @@ export function signInState(sb) {
 /**
  * Settings' sign-ins: what every sandbox shares (Docker, and Claude through sbx's account-wide secret), then each
  * story's Codex, Gemini and Muse sandboxes, which sign in one by one. Every button types its command into the terminal
- * below; you finish the sign-in there, so Stott never sees a password, code or key.
+ * below; you finish the sign-in there, so kiwistack never sees a password, code or key.
  */
 export function signInsCard() {
   const pty = Boolean(state.info?.features?.pty);
@@ -34,7 +34,7 @@ export function signInsCard() {
     h('span.muted.small', 'One sign-in through sbx covers every Claude sandbox. Nothing to do per sandbox.'));
   const stories = h('div.signin-stories', h('p.muted.small', 'Reading your stories…'));
   const card = h('div.card.signins', h('h2', 'Sign-ins'),
-    h('p.muted.small', 'Codex and Gemini sign in once in each sandbox, and Muse is installed by hand in each. A sandbox is made the first time its role starts. "Check" asks each sandbox of a story, which starts any that are stopped. Each Sign in button types the command into the terminal below; you finish the sign-in there, so Stott never sees a password, code or key.'),
+    h('p.muted.small', 'Codex and Gemini sign in once in each sandbox, and Muse is installed by hand in each. A sandbox is made the first time its role starts. "Check" asks each sandbox of a story, which starts any that are stopped. Each Sign in button types the command into the terminal below; you finish the sign-in there, so kiwistack never sees a password, code or key.'),
     h('div.signin-list', docker, claude), stories);
 
   api.checkSetup().then((checks) => {

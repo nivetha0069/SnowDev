@@ -13,7 +13,7 @@ export const started = (async () => {
     if (!state.info.screenshot) await go({ name: state.runCount ? 'stories' : 'setup' });
     else navItems();
   } catch (e) {
-    $main.replaceChildren(h('div.page', msg('bad', 'Stott could not start', e.message)));
+    $main.replaceChildren(h('div.page', msg('bad', 'kiwistack could not start', e.message)));
   }
 })();
 

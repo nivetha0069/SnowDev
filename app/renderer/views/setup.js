@@ -7,7 +7,7 @@ import { state } from '../state.js';
 export async function viewSetup(page) {
   page.append(
     title('Before you start', 'Setup', 'check'),
-    h('p.lead', 'Let\'s make sure this computer is ready to turn stories into ServiceNow apps. Each line is one thing Stott needs; a "note" is nice to have, not required.'),
+    h('p.lead', 'Let\'s make sure this computer is ready to turn stories into ServiceNow apps. Each line is one thing kiwistack needs; a "note" is nice to have, not required.'),
   );
   const summary = h('div.card.summary', h('p.muted', 'Checking this computer…'));
   const list = h('div.card.flush');
@@ -32,7 +32,7 @@ export async function viewSetup(page) {
       ring,
       h('div.grow',
         h('h2', blocking.length ? `Almost there: ${blocking.length} ${blocking.length === 1 ? 'thing' : 'things'} to sort out` : 'Ready to go'),
-        h('p.muted.small', blocking.length ? 'Fix the red lines, then check again. Some have a button that does it for you.' : 'Everything Stott needs is in place. Time to start a story.')),
+        h('p.muted.small', blocking.length ? 'Fix the red lines, then check again. Some have a button that does it for you.' : 'Everything kiwistack needs is in place. Time to start a story.')),
       h('div.btn-row', blocking.length ? null : h('button.btn.primary', { type: 'button', onclick: () => go({ name: 'new' }) }, 'Start a story'),
         actionButton('Check again', 'Checking…', '', run)),
     );

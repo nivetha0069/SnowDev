@@ -30,7 +30,7 @@ export function stageChip(stage) {
 }
 
 export async function viewStories(page) {
-  const lead = h('p.lead', 'Every story Stott has started, newest first.');
+  const lead = h('p.lead', 'Every story kiwistack has started, newest first.');
   page.append(h('div.head-row', h('div', title('Stories', ...greeting()), lead),
     h('div.btn-row', h('button.btn', { type: 'button', onclick: () => go({ name: 'scope' }) }, 'Start from a scope'),
       h('button.btn.primary', { type: 'button', onclick: () => go({ name: 'new' }) }, 'New story'))));
@@ -96,6 +96,7 @@ export async function viewStories(page) {
 }
 
 /** Stories hidden from the list, kept on this computer (localStorage). Hiding changes nothing in the story. */
+// Named when the app was called Stott; kept, so stories hidden then stay hidden.
 const HIDDEN_KEY = 'stott.hiddenStories';
 function hiddenStories() {
   try { return new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) || '[]').filter((x) => typeof x === 'string')); } catch { return new Set(); }
@@ -188,7 +189,7 @@ export function nextStep(ctx) {
     case 'criteria': return ['Read the criteria and sign off', 'Answer the open questions, change what is wrong, then sign off. Nothing is built before that.', to('criteria', 'Open the criteria')];
     case 'signed-off': return ['Start the developer and the tester', 'They work at the same time on separate branches. The tester writes tests from the criteria without seeing the build.', to('board', 'Open Roles')];
     case 'building': case 'testing': case 'reviewing': case 'gated': case 'done': {
-      if (installState(run).needed) return ['Install the build, then run the test round', 'The developer built the story but can\'t install it from its sandbox. Install it from this computer, tell Stott, then start the developer\'s test round.', to('board', 'Open Roles')];
+      if (installState(run).needed) return ['Install the build, then run the test round', 'The developer built the story but can\'t install it from its sandbox. Install it from this computer, tell kiwistack, then start the developer\'s test round.', to('board', 'Open Roles')];
       const f = state.info?.features || {};
       // A harness without steps 4 to 8: they run from its command line.
       if (!f.steps) return OLD_STEPS[run.stage](run, to);
@@ -198,7 +199,7 @@ export function nextStep(ctx) {
         case 'building': return ['Building and writing tests', 'The developer and tester 1 work at the same time on separate branches. When both have finished, merge their branches on the Roles tab.', roles];
         case 'merge': return ['Merge the two branches', 'The developer and tester 1 have finished. Merge their branches into the pull request branch and build it, on the Roles tab. It runs on this computer.', roles];
         case 'merge-again': return ['Merge again', 'There is work since the last merge: a fix round or a new build. Merge again, so the pull request branch has it.', roles];
-        case 'install-pr': return ['Install the merged build', 'Install the pull request branch on the instance from this computer, tell Stott on the Roles tab, then start tester 2.', roles];
+        case 'install-pr': return ['Install the merged build', 'Install the pull request branch on the instance from this computer, tell kiwistack on the Roles tab, then start tester 2.', roles];
         case 'tester-2': return ['Start tester 2', 'Tester 2 runs the acceptance tests against the merged build and writes qa.md.', roles];
         case 'record-pr': return ['Open the pull request', 'Push the pull request branch, open a pull request from it, and record its link on the Roles tab. If tester 2\'s qa.md lists failures, run the fix rounds and merge again first.', roles];
         case 'record-pr-again': return ['Record the pull request again', 'The branch was merged again after the pull request was recorded. Push it, then record the pull request again, so the reviewer reads the current diff.', roles];

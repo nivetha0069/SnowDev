@@ -144,7 +144,7 @@ test('auto-advance in demo mode: installs, test round, merge, tester 2, pull req
   assert.equal(targets.signer, 'Alex Morgan');
   assert.equal(targets.pr.branch, `story/${run.slug}-pr`);
   assert.equal(targets.pr.remote, DEMO_ORIGIN);
-  assert.equal(targets.pr.repo, 'example/stott-demo-app');
+  assert.equal(targets.pr.repo, 'example/kiwistack-demo-app');
 
   // Turned on before the build: nothing to do until the developer and tester 1 have run.
   const on = await b.setAutoAdvance(run.slug, { on: true, alias: 'demo', host: DEMO_HOST, remote: targets.pr.remote });

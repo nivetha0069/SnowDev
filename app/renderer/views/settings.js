@@ -6,7 +6,7 @@ import { signInsCard } from './sign-ins.js';
 import { CHECKERS, ROLE_INFO, agentName, agentOption } from '../words.js';
 
 export async function viewSettings(page) {
-  page.append(title('Your setup', 'Settings'), h('p.lead', 'Where Stott finds the app and keeps each story\'s work, and the name it records when you check or sign off something.'));
+  page.append(title('Your setup', 'Settings'), h('p.lead', 'Where kiwistack finds the app and keeps each story\'s work, and the name it records when you check or sign off something.'));
   let s;
   try { s = await api.loadSettings(); } catch (e) { page.append(msg('bad', 'The settings could not be read', e.message)); return; }
   state.settings = s;
@@ -40,11 +40,11 @@ export async function viewSettings(page) {
   page.append(h('div.card',
     h('h2', 'You'),
     text('signer', 'Your name', 'Recorded when you check a crawl brief or sign off acceptance criteria, and when you record an install.', 'For example: Alex Morgan'),
-    'sdkAlias' in s ? text('sdkAlias', 'Your now-sdk login', 'The auth alias you install with: now-sdk install --auth <alias>. It goes into the install command Stott shows you.', 'For example: dev-admin') : null,
+    'sdkAlias' in s ? text('sdkAlias', 'Your now-sdk login', 'The auth alias you install with: now-sdk install --auth <alias>. It goes into the install command kiwistack shows you.', 'For example: dev-admin') : null,
     h('h2', 'Folders'),
     folder('appRepo', 'App repository', 'The Git repository of the ServiceNow app that the stories change.'),
-    folder('worktrees', 'Story work folder', 'Where Stott keeps each story\'s branches while it runs. Keep it outside the app repository, and free of commas.'),
-    folder('kiwiRoot', 'Engine folder', 'The SnowDev engine Stott runs on (its harness and roles). Change it only if you moved it.'),
+    folder('worktrees', 'Story work folder', 'Where kiwistack keeps each story\'s branches while it runs. Keep it outside the app repository, and free of commas.'),
+    folder('kiwiRoot', 'Engine folder', 'The SnowDev engine kiwistack runs on (its harness and roles). Change it only if you moved it.'),
     h('div.btn-row', save, h('span.muted.small', 'Saved to harness.json in your .kiwistack folder.')),
     status,
   ));
@@ -91,7 +91,7 @@ export async function viewSettings(page) {
     h('p.muted.small', 'Dark is black with deep purple; light is white with deep purple. "Same as Windows" follows the colour mode in Windows settings.'),
     themeStatus));
 
-  // Windows notifications for a role that ends while Stott is in the background (main.mjs).
+  // Windows notifications for a role that ends while kiwistack is in the background (main.mjs).
   const notify = h('input', { type: 'checkbox', checked: info.notifications !== false, id: 'notify-toggle' });
   const notifyStatus = h('div');
   notify.addEventListener('change', async () => {
@@ -102,12 +102,12 @@ export async function viewSettings(page) {
     }
   });
   page.append(h('div.card',
-    h('h2', 'While Stott is in the background'),
+    h('h2', 'While kiwistack is in the background'),
     h('label.toggle', { for: 'notify-toggle' }, notify, h('span',
       h('strong', 'Tell me when a role finishes or needs me'),
-      h('span.field-help', 'A Windows notification when a role or the merge ends while Stott isn\'t the window in front. Clicking it opens the story\'s Roles tab. The taskbar button shows a moving bar while anything runs, and turns red when something ends badly, either way.'))),
+      h('span.field-help', 'A Windows notification when a role or the merge ends while kiwistack isn\'t the window in front. Clicking it opens the story\'s Roles tab. The taskbar button shows a moving bar while anything runs, and turns red when something ends badly, either way.'))),
     notifyStatus));
-  if (info.notifyBlocked) notifyStatus.replaceChildren(msg('note', 'Windows has notifications turned off', 'A notification Stott sent was held back by Windows\' own settings. Turn notifications on in Windows Settings, System, Notifications, if you want them. The taskbar button still shows progress.'));
+  if (info.notifyBlocked) notifyStatus.replaceChildren(msg('note', 'Windows has notifications turned off', 'A notification kiwistack sent was held back by Windows\' own settings. Turn notifications on in Windows Settings, System, Notifications, if you want them. The taskbar button still shows progress.'));
 
   const toggle = h('input', { type: 'checkbox', checked: info.demo, disabled: info.demoForced, id: 'demo-toggle' });
   const demoStatus = h('div');

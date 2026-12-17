@@ -9,7 +9,7 @@ import { state } from '../state.js';
 export const SCOPE_FILE = /\.(md|markdown|txt)$/i;
 
 export async function viewScope(page, route) {
-  page.append(title('Step one', 'New', 'scope'), h('p.lead', 'Give Stott a scope document (a BRD, runbook or statement of work) as scope.md, or a file of user stories ("## S1 …" headings, each "As a …, I want …, so that …"). The requirements role splits a document into stories, or keeps the stories as they are, lists what it can\'t build, and you sign each part off as usual.'));
+  page.append(title('Step one', 'New', 'scope'), h('p.lead', 'Give kiwistack a scope document (a BRD, runbook or statement of work) as scope.md, or a file of user stories ("## S1 …" headings, each "As a …, I want …, so that …"). The requirements role splits a document into stories, or keeps the stories as they are, lists what it can\'t build, and you sign each part off as usual.'));
   if (!state.info?.features?.scope) {
     page.append(msg('note', 'This copy of the SnowDev engine can\'t take a scope document yet',
       'Its harness starts runs from one story only. Update the engine folder (Settings) to a version that takes scope documents, then come back here.',
@@ -36,7 +36,7 @@ export async function viewScope(page, route) {
     } catch (e) { status.replaceChildren(msg('bad', 'The file could not be opened', e.message)); }
   } },
   h('span.drop-big', 'Drop scope.md or stories.md here'),
-  h('span.drop-small', 'or click to open a .md or .txt file: a scope document or a file of user stories. You can drop it anywhere in Stott, from any screen.'),
+  h('span.drop-small', 'or click to open a .md or .txt file: a scope document or a file of user stories. You can drop it anywhere in kiwistack, from any screen.'),
   loaded);
   if (route.file) load(route.file);
   text.addEventListener('input', () => { if (!text.value.trim()) { fileName = null; loaded.textContent = ''; drop.classList.remove('has-file'); } });

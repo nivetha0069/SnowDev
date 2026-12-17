@@ -111,12 +111,12 @@ export function drawInstall(board) {
   }
   if (st.needed) {
     board.installSlot.replaceChildren(installCard(board, 'dev', 'Install the build on the instance',
-      'The developer changed the app but can\'t install it from its sandbox: an account with MFA has to install from this computer. Run this in a terminal, then tell Stott you have done it.'));
+      'The developer changed the app but can\'t install it from its sandbox: an account with MFA has to install from this computer. Run this in a terminal, then tell kiwistack you have done it.'));
     return;
   }
   if (state.info?.features?.steps && afterBuild(run).step === 'install-pr') {
     board.installSlot.replaceChildren(installCard(board, 'pr', 'Install the merged build on the instance',
-      'Tester 2 proves the merged build, so the pull request branch has to be on the instance first. Install it from this computer, then tell Stott you have done it.'));
+      'Tester 2 proves the merged build, so the pull request branch has to be on the instance first. Install it from this computer, then tell kiwistack you have done it.'));
     return;
   }
   board.installSlot.replaceChildren();
@@ -210,7 +210,7 @@ export function drawAuto(board) {
   }, { 'data-action': 'auto-on' });
   board.autoSlot.replaceChildren(h('div.card.auto-card', { 'data-auto': 'off' },
     h('div.auto-head', h('h3', 'Auto-advance'), open),
-    h('p.small', 'After each lane finishes, Stott takes the next step itself: installs each new build and runs the developer\'s test round, merges, installs the merged build, runs tester 2 and the fix rounds, opens the pull request, then runs the reviewer and the proof check. It stops wherever you have to decide or look.'),
+    h('p.small', 'After each lane finishes, kiwistack takes the next step itself: installs each new build and runs the developer\'s test round, merges, installs the merged build, runs tester 2 and the fix rounds, opens the pull request, then runs the reviewer and the proof check. It stops wherever you have to decide or look.'),
     a?.stopped ? msg('warn', 'Stopped: it needs you', `${a.stopped.text} It stopped ${when(a.offAt)} and stays off until you turn it on again.`)
       : st?.kind === 'off' ? h('p.muted.small', st.text) : null));
 }
@@ -290,7 +290,7 @@ function prCard(board, next) {
     parts.push(
       h('p', stale
         ? 'The branch was merged again after the pull request was recorded. Push it, then record the pull request again, so the reviewer reads the current diff.'
-        : 'Push the pull request branch, open a pull request from it, and paste its link here. Stott saves the pull request\'s diff (diff.patch) for the reviewer. If tester 2\'s qa.md lists failures, run the fix rounds and merge again first.'),
+        : 'Push the pull request branch, open a pull request from it, and paste its link here. kiwistack saves the pull request\'s diff (diff.patch) for the reviewer. If tester 2\'s qa.md lists failures, run the fix rounds and merge again first.'),
       h('pre.cmd', push),
       h('div.btn-row',
         h('button.btn.small', { type: 'button', onclick: () => api.copyText(push).then(() => toast('Command copied.'), (e) => toast(e.message, 'bad')) }, 'Copy the command'),
@@ -336,7 +336,7 @@ function postReviewBox(board) {
       } catch (e) { slot.replaceChildren(msg('bad', 'The review was not posted', e.message)); ask.disabled = false; }
     }, { 'data-action': 'post-review-confirm' });
     slot.replaceChildren(h('div.msg.note.confirm', h('h3', 'Post a public comment?'),
-      h('p', 'Stott posts the reviewer\'s verdicts (review, security and slop) as a comment on ', h('span.mono', url),
+      h('p', 'kiwistack posts the reviewer\'s verdicts (review, security and slop) as a comment on ', h('span.mono', url),
         ', with gh and your GitHub account. Anyone who can see the pull request sees it. The comment says it is the pipeline\'s review, not a person\'s approval.'),
       h('div.btn-row', post, cancel)));
     post.focus();
@@ -657,7 +657,7 @@ export function drawLane(board, lane) {
     parts.push(h('p.small.activity', { 'data-started': String(startedAt), 'data-last': last ? String(last) : '', 'data-hidden': String(hidden) }, activityText(startedAt, last, hidden)));
   }
   if (earlier) {
-    parts.push(h('p.muted.small.earlier-run', `Saved output from the run that started ${when(earlier.start?.started)}${earlier.end?.ended ? ` and ended ${when(earlier.end.ended)}` : ', which Stott was closed during'}.${earlier.count > lines.length ? ` The last ${lines.length.toLocaleString('en-GB')} of ${earlier.count.toLocaleString('en-GB')} lines are shown.` : ''}${earlier.cut ? ' The file stopped growing at its size limit.' : ''}`));
+    parts.push(h('p.muted.small.earlier-run', `Saved output from the run that started ${when(earlier.start?.started)}${earlier.end?.ended ? ` and ended ${when(earlier.end.ended)}` : ', which kiwistack was closed during'}.${earlier.count > lines.length ? ` The last ${lines.length.toLocaleString('en-GB')} of ${earlier.count.toLocaleString('en-GB')} lines are shown.` : ''}${earlier.cut ? ' The file stopped growing at its size limit.' : ''}`));
   }
   if (lines.length) {
     if (lane.raw) {

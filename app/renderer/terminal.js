@@ -8,10 +8,10 @@ import { state } from './state.js';
 // terminal in a window of its own instead.
 
 export const TERM_THEME = {
-  background: '#0b0614', foreground: '#f4f0ff', cursor: '#c6f432', cursorAccent: '#0b0614',
-  selectionBackground: 'rgba(198, 244, 50, 0.32)',
-  black: '#1b0b3f', red: '#ff3d5a', green: '#c6f432', yellow: '#ffa64d', blue: '#8c7bff', magenta: '#ff5fd2', cyan: '#4fe3ff', white: '#e8e2f8',
-  brightBlack: '#6f6590', brightRed: '#ff6b81', brightGreen: '#dcff6e', brightYellow: '#ffc23d', brightBlue: '#b3a8ff', brightMagenta: '#ff8de0', brightCyan: '#8ff0ff', brightWhite: '#ffffff',
+  background: '#15120c', foreground: '#f6f4e2', cursor: '#bef248', cursorAccent: '#15120c',
+  selectionBackground: 'rgba(190, 242, 72, 0.32)',
+  black: '#45311a', red: '#ff3d5a', green: '#bef248', yellow: '#f5bd2c', blue: '#8c7bff', magenta: '#ff5fd2', cyan: '#4fe3ff', white: '#e8e2f8',
+  brightBlack: '#8a8468', brightRed: '#ff6b81', brightGreen: '#d4ff6e', brightYellow: '#ffd25e', brightBlue: '#b3a8ff', brightMagenta: '#ff8de0', brightCyan: '#8ff0ff', brightWhite: '#ffffff',
 };
 
 api.onTerm?.(({ id, type, data, code }) => {

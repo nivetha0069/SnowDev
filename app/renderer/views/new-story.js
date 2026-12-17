@@ -4,9 +4,9 @@ import { actionButton, h, msg, title, toast } from '../dom.js';
 import { go, refreshRunCount } from '../nav.js';
 
 export async function viewNew(page) {
-  page.append(title('Step one', 'New', 'story'), h('p.lead', 'Paste the user story as you received it. Stott keeps it word for word, gives it its own branch in the app repository, and walks you through the rest.'),
+  page.append(title('Step one', 'New', 'story'), h('p.lead', 'Paste the user story as you received it. kiwistack keeps it word for word, gives it its own branch in the app repository, and walks you through the rest.'),
     h('p.muted', 'Starting from a whole scope document instead (a BRD, runbook or statement of work)? ',
-      h('button.link', { type: 'button', onclick: () => go({ name: 'scope' }) }, 'Give Stott a scope.md'), '.'));
+      h('button.link', { type: 'button', onclick: () => go({ name: 'scope' }) }, 'Give kiwistack a scope.md'), '.'));
   const titleInput = h('input', { type: 'text', id: 'story-title', placeholder: 'Taken from the first line if you leave it empty' });
   const story = h('textarea', { id: 'story-text', rows: 9, placeholder: 'As a … I want … so that …\n\nAdd any links the story mentions: the crawler reads them.' });
   const crawl = h('input', { type: 'checkbox', checked: true, id: 'story-crawl' });

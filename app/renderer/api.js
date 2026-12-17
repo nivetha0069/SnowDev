@@ -1,4 +1,4 @@
-// Stott screens. Plain DOM, no build step. Everything the harness says (file contents, agent output, error
+// kiwistack screens. Plain DOM, no build step. Everything the harness says (file contents, agent output, error
 // messages) goes in with textContent, never as HTML: the crawler reads untrusted pages.
 
 /**

@@ -1,7 +1,8 @@
-# Stott
+# kiwistack
 
-Stott is the SnowDev desktop app, named for stotting, the springy bounding run of a gazelle. Until December 2026 the
-app itself was called SnowDev.
+kiwistack is the SnowDev desktop app, under the kiwistack name and kiwi mark (the same as the kiwistack plugin's). It was
+called SnowDev until early December 2026 and Stott after that; the installer replaces either one, and your stories and
+settings carry over.
 
 A desktop front end for the SnowDev harness (`harness/`). Every decision stays in the harness: the app shows what the
 harness reports and passes your clicks back to it. It is made for consultants rather than developers, so it uses plain
@@ -32,13 +33,13 @@ harness keeps them in `harness.json` in your `.kiwistack` folder.
 npm run app:package
 ```
 
-This builds `app/dist/Stott-Setup-<version>.exe` (about 150 MB, a few minutes) with nothing to download: it uses
+This builds `app/dist/kiwistack-Setup-<version>.exe` (about 150 MB, a few minutes) with nothing to download: it uses
 the Electron that `npm install` already fetched, plus `tar.exe` and IExpress, which come with Windows. To bundle another copy of the harness, such as a checkout with
 changes not committed yet, add `-- --harness <folder>`; the `roles` folder beside it is bundled too, since each
 role's sandbox is set up from `roles/<role>`. Run the setup
-file and it installs Stott for you alone, without admin rights, in `%LOCALAPPDATA%\Programs\Stott`. It adds
-Start menu and desktop shortcuts, adds Stott to Settings, Apps so you can remove it there, and then starts it.
-`Stott-Setup-<version>.exe /Q` installs without asking. If the app is still installed under its old name
+file and it installs kiwistack for you alone, without admin rights, in `%LOCALAPPDATA%\Programs\kiwistack`. It adds
+Start menu and desktop shortcuts, adds kiwistack to Settings, Apps so you can remove it there, and then starts it.
+`kiwistack-Setup-<version>.exe /Q` installs without asking. If the app is still installed under its old name
 (`Programs\SnowDev`), the installer removes that copy first; stories and settings stay.
 
 The installed app runs the harness it was built with, on the settings in your `.kiwistackharness.json`, so it
@@ -52,7 +53,7 @@ The setup file isn't signed, so Windows SmartScreen may warn the first time; cho
 | Setup check | See what this computer is missing, with a button for each one the harness can fix itself. |
 | Settings | Choose the folders and your name, pick light, dark or the same as Windows, turn Windows notifications on or off, and turn demo mode on or off. |
 | New story | Paste a story or open a TASK.md, give it a title, and choose whether to search the web first. |
-| New scope | Give Stott a whole scope document (a BRD, runbook or statement of work), or a file of user stories (`## S1 …` headings, each "As a …, I want …, so that …"), instead of one story: drop or open a .md or .txt file, or paste it. It is saved as scope.md. Web research is off unless you tick "Search the web first"; then the run opens on its Crawl brief, written from your document. You can also drop the file anywhere on the window, from any screen, or use "Start from a scope" on Stories. It needs an engine (harness) whose createRun takes a scope; an older one says so. |
+| New scope | Give kiwistack a whole scope document (a BRD, runbook or statement of work), or a file of user stories (`## S1 …` headings, each "As a …, I want …, so that …"), instead of one story: drop or open a .md or .txt file, or paste it. It is saved as scope.md. Web research is off unless you tick "Search the web first"; then the run opens on its Crawl brief, written from your document. You can also drop the file anywhere on the window, from any screen, or use "Start from a scope" on Stories. It needs an engine (harness) whose createRun takes a scope; an older one says so. |
 | Stories | Every story, with its step (1 to 9) and the ones waiting for you. Search by title, show All, Needs you, Running or Done, and hide a story from the list (remembered on this computer; it changes nothing in the story). |
 | Story: Overview | What comes next; one pill each for what QA, the review, security, slop and the proof check say; what the last run of each role used; the run's files with a viewer (Markdown formatted, `diff.patch` file by file, the raw text a click away); its branches, and the roles that have run. |
 | Story: Crawl brief | Read and edit the brief, then confirm "Checked, nothing private". If a private detail is left in it, the harness refuses and says which. |
@@ -71,7 +72,7 @@ A file of user stories works the same way: the requirements role keeps `## S<n>`
 splitting them again. With "Search the web first" ticked, the crawl brief is written from the document's text, with
 the instance address, app scope, email addresses and record IDs taken out, and the Crawl brief tab says the rest is
 up to you: a scope document usually names the client, people and record values, and the crawler won't start until a
-person has checked the brief. An older harness keeps a scope run's crawl off whatever it is asked; Stott then says
+person has checked the brief. An older harness keeps a scope run's crawl off whatever it is asked; kiwistack then says
 the run started without web research.
 
 ### Which agent runs each role
@@ -107,7 +108,7 @@ developer's lane shows it. Harnesses that write no usage files show no usage lin
 On harnesses that have `setRunModel`, each lane also has a **Model** picker under its agent picker. The choice is for
 this story only, saved in the run (`setRunModel(slug, role, model)`, read back as `readRun(slug).models`).
 **Role default** puts it back: that is the role's own model on its usual agent (Sonnet 5.5 for the instance check),
-else the agent's own default. The list comes from the harness (`roleAgents().about[agent].models`), so Stott names no
+else the agent's own default. The list comes from the harness (`roleAgents().about[agent].models`), so kiwistack names no
 model of its own:
 
 - **Claude Code:** Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.2, passed as `claude --model`.
@@ -137,7 +138,7 @@ can't be reached, the lane says that. On an older harness the lane isn't shown a
 before. In demo mode the instance facts are made up and no instance is read.
 
 When the crawler finishes without citing a single page (its result's `sourced` is 0), its lane says **Finished,
-nothing sourced** in mandarin, with what that means for requirements and a button to the setup check, which notes a
+nothing sourced** in golden kiwi, with what that means for requirements and a button to the setup check, which notes a
 missing `firecrawl` sbx server.
 
 ### A sandbox from another story
@@ -160,7 +161,7 @@ be done from one place:
   stopped, and then each row says **Signed in**, **Needs sign-in** or **Not set up**, with a **Sign in** or **Set it
   up** button that types the harness's command into the terminal.
 
-You finish every sign-in in the terminal yourself: Stott never asks for, sees or stores a password, code or key.
+You finish every sign-in in the terminal yourself: kiwistack never asks for, sees or stores a password, code or key.
 Without the in-app terminal, the buttons copy the command instead. A role that stops for a sign-in shows the same
 command in its lane; with a harness that names it (`error.command`), the app uses that rather than reading it out
 of the message. The card needs a harness with `sandboxesOf`.
@@ -175,21 +176,21 @@ line. The Overview's next-step card says which of these comes next, from the tim
    half-way. It is offered again after a fix round or a new build.
 2. **Install the merged build**: the same install card as the developer's, for the pull request branch
    (`recordInstall` with `tree: 'pr'`). Then tester 2 proves it.
-3. **The pull request**: a card with the push command, the link and the base branch. Stott records it with
+3. **The pull request**: a card with the push command, the link and the base branch. kiwistack records it with
    `recordPr`, which writes `diff.patch`. After a later merge it asks for the pull request again.
 4. **Fix rounds**: the developer's and tester 1's fix-round lanes (`round: 'fix'`). Each has two rounds; after that
    the lane offers **Allow one more round**, recorded in the run with your name (`allowRound`).
 5. **The proof check** (`runGate`) runs once the reviewer has written `review.md` and writes `gate.txt`. Its card
    shows passed or failed and says when it is older than the reviewer's last run.
 6. **Post the review** (`postReview`) puts the reviewer's verdicts on the pull request as a comment, with `gh`. It is
-   public, so it asks first and names the pull request; Stott refuses if the recorded pull request has changed since.
+   public, so it asks first and names the pull request; kiwistack refuses if the recorded pull request has changed since.
 
 Two steps never write in the same worktree at once: the merge waits for a fix round, and tester 1 and tester 2
 don't run together. A harness without these calls keeps the old card, which gives the command line to use.
 
 ### Role output after a restart
 
-Each lane's output is saved as it arrives, to `role-logs\<story>\<lane>.jsonl` in Stott's own data folder
+Each lane's output is saved as it arrives, to `role-logs\<story>\<lane>.jsonl` in kiwistack's own data folder
 (`%APPDATA%\snowdev-app`, its name from before the rename). A lane whose last run was in an earlier session of the app offers **Show its output**, which reads
 that file back into the same feed. The file is rewritten each time the lane starts, keeps the raw lines (a long line
 is cut at 64 KB), and stops growing at 20,000 lines or 32 MB; a lane shows its last 3,000 lines. The files are never
@@ -226,11 +227,11 @@ itself (a role finishing, say) leaves focus where it was. Notes in the corner ar
 
 ### Notifications
 
-When a role or the merge ends while Stott isn't the window in front, Windows shows a notification: finished, needs
+When a role or the merge ends while kiwistack isn't the window in front, Windows shows a notification: finished, needs
 an install, needs a sign-in, ran out of tokens or failed. A stop you asked for shows none. Clicking it opens that
 story's Roles tab. The taskbar button shows a moving bar while anything runs, and turns red when something ends badly
 while you're away, until you come back to the window. Settings turns the notifications off. If Windows' own settings
-hold them back, Settings says so. The installed Stott sets its app id on its Start menu shortcut the first time it
+hold them back, Settings says so. The installed kiwistack sets its app id on its Start menu shortcut the first time it
 starts, since Windows shows notifications only for an app id that a shortcut carries.
 
 ### The verifier
@@ -281,7 +282,7 @@ test round, because an older harness would run it as a whole new developer build
 
 ### Auto-advance
 
-Off by default, and set per story on its Roles tab. With it on, Stott takes the next step itself each time a lane
+Off by default, and set per story on its Roles tab. With it on, kiwistack takes the next step itself each time a lane
 finishes, and stops wherever a person has to decide or look:
 
 1. The developer (or its test round) changed the app: **Install on the instance** installs the developer's worktree
@@ -313,7 +314,7 @@ entries).
 
 If the install target or the remote can't be read yet when you turn it on (the developer's worktree has no now-sdk
 until its first build), the card says so, and auto-advance stops before its first install or push to show you the
-target: turn it on again there to confirm it. After Stott restarts, auto-advance stays on for the story but takes no
+target: turn it on again there to confirm it. After kiwistack restarts, auto-advance stays on for the story but takes no
 step at start-up: it goes on when the next lane finishes, or turn it off and on to have it look now.
 
 The install and pull request lanes can also be started by hand. This needs a harness with `installTree` and `openPr`;
@@ -323,26 +324,29 @@ with an older one the card and the two lanes are hidden.
 
 ![Stories in the dark theme](screenshots/15-stories-dark.png)
 
-Both themes use deep purple, black and white, with acid lime for what needs you and mandarin for what is running: big
-headings and numbers, flat colour with a coarse sand grain over it, solid cards and flat violet hero cards, like a
-year-in-review poster. Nothing glows or blurs.
+Both themes are a cut kiwi: seed black and skin brown for the sidebar and dark parts, the flesh greens for buttons and
+the hero cards, the cream of the core for the light page, the kiwistack tile's lime for what needs you and golden kiwi
+for what is running. A kiwi slice rises from the bottom of the sidebar and is cut off in the corner of every hero card,
+and the flesh's rays fan faintly across the page from its top right. Big headings and numbers, flat colour with a coarse
+grain over it, solid cards, like a year-in-review poster. Nothing glows or blurs.
 
-Nothing moves behind the screens: the background is the plain page colour under a still grain, so an idle Stott
+Nothing moves behind the screens: the background is still (the page colour, the rays and a grain), so an idle kiwistack
 uses next to no processor. (An animated ink background was tried and taken out: it kept a core busy while a build
 was running.)
 
-Story rows lean towards the cursor on a hard ledge (`renderer/pointer.js`). A running role has a mandarin strip
+Story rows lean towards the cursor on a hard ledge (`renderer/pointer.js`). A running role has a golden strip
 marching along the top of its lane, and a lane that changes state gives a small bounce. With reduced motion turned on
 in Windows nothing animates.
 
 The dark theme is the default; the
-light one is white with deep purple. Choose one under Settings, Appearance, or choose "Same as Windows" to follow
+light one is kiwi-core cream with kiwi greens. Choose one under Settings, Appearance, or choose "Same as Windows" to follow
 the colour mode in Windows settings. The choice is saved in the app's own preferences and also sets the window's
 title bar.
 
-Each role on the Roles screen shows the mark of the agent it runs (Claude Code or Codex). The Stott mark in the sidebar (`renderer/img/snowdev.svg`) is the app's own: a leaping
-gazelle in heat colours with lime horns. The same mark on its tile is the window and taskbar icon (`icons/`: `icon.svg` is
-the source, and `icons/render-icon.cjs` says how to remake `icon.png` and `icon.ico` from it).
+Each role on the Roles screen shows the mark of the agent it runs (Claude Code or Codex). The kiwistack mark in the sidebar (`renderer/img/kiwistack.svg`) is the kiwi slice on its lime
+tile from the kiwistack plugin's icon (`plugins/kiwistack/.claude-plugin/icon.png`), drawn as SVG. The same file is the
+window and taskbar icon (`icons/`: `icon.svg` is the source, and `icons/render-icon.cjs` says how to remake `icon.png` and
+`icon.ico` from it).
 
 ## Demo mode
 

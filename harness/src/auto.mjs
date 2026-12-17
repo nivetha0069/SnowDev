@@ -221,7 +221,7 @@ export async function openPr(ctx, slug, { automatic = null, expect = null, onLog
       `Story: ${run.title}`,
       '',
       `The developer's branch with the acceptance tests merged in. The run folder is \`.kiwi/runs/${slug}/\` on this branch.`,
-      automatic ? `Opened by Stott's auto-advance (turned on by ${automatic}), not by a person. Review it as you would any pull request.` : 'Opened from Stott.',
+      automatic ? `Opened by kiwistack's auto-advance (turned on by ${automatic}), not by a person. Review it as you would any pull request.` : 'Opened from kiwistack.',
     ].join('\n');
     onLog(`> gh pr create --repo ${repo} --base ${base} --head ${branch}`);
     const r = await ctx.exec('gh', ['pr', 'create', '--repo', repo, '--base', base, '--head', branch, '--title', run.title || slug, '--body', body], { cwd: wt, onLine: onLog });

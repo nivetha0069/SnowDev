@@ -1,7 +1,9 @@
-/* Stott. Deep purple, black and white, in the manner of a year-in-review story deck: rounded story cards, huge
-   numbers, pill labels, flat colour and sand grain (the wrapped section near the end).
+/* kiwistack. A cut kiwi: seed black and skin brown for the dark parts, the flesh greens for what you click, the
+   cream of the core for the page, the lime of the kiwistack tile for what needs you and golden kiwi for what is running.
+   Laid out like a year-in-review story deck: rounded story cards, huge numbers, pill labels, flat colour and grain
+   (the wrapped section near the end), with kiwi slices behind the sidebar and the big cards (the kiwi section at the end).
    Type: JetBrains Mono for headlines, numbers, names and output; Inter for reading. Both SIL OFL, in fonts/.
-   Purple means ready or done, acid lime means it needs you (and lights the big numbers), red means a problem. */
+   Green means ready or done, lime means it needs you (and lights the big numbers), red means a problem. */
 
 @font-face { font-family: "Inter"; src: url("fonts/Inter-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; }
 @font-face { font-family: "Inter"; src: url("fonts/Inter-Medium.ttf") format("truetype"); font-weight: 500; font-style: normal; }
@@ -15,52 +17,53 @@
   --text: "Inter", "Segoe UI", system-ui, sans-serif;
   --mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
 
-  /* the purples, darkest first */
-  --p-950: #0b0614;
-  --p-900: #160b2e;
-  --p-850: #1e1040;
-  --p-800: #2a1457;
-  --p-700: #3d1a7d;
-  --p-600: #5521b5;
-  --p-500: #6d32e0;
-  --p-300: #b39dfa;
-  --p-200: #d4c7ff;
+  /* the kiwi, darkest first: seeds, skin, then the flesh from its deep green out to the pale rays (the names are
+     the old purple scale's, so every rule that used a shade now gets the kiwi one) */
+  --p-950: #15120c;
+  --p-900: #1f190f;
+  --p-850: #2a2114;
+  --p-800: #45311a;
+  --p-700: #2f5e0c;
+  --p-600: #3f7a12;
+  --p-500: #5f9e23;
+  --p-300: #a9dc54;
+  --p-200: #d6f2a4;
 
-  --page: #ffffff;
-  --surface: #f5f2fc;
+  --page: #fbfaf0;
+  --surface: #f2f6e1;
   --surface-2: #ffffff;
-  --line: #e2dbf3;
-  --line-2: #c8bce6;
-  --ink: #0b0614;
-  --ink-2: #4b4461;
-  --ink-3: #7d7594;
+  --line: #e1e8cb;
+  --line-2: #c6d4a2;
+  --ink: #15120c;
+  --ink-2: #48452f;
+  --ink-3: #77735a;
   --on: #ffffff;
 
   --accent: var(--p-600);
   --accent-hover: var(--p-700);
   --accent-text: var(--p-600);
-  --accent-soft: #ece5ff;
-  --pop: #0b0614;
+  --accent-soft: #e6f4cc;
+  --pop: #15120c;
   --pop-ink: #ffffff;
   --bad: #e5243b;
   --bad-ink: #b0122a;
   --bad-soft: #fde6ea;
-  --pop-soft: #efedf3;
+  --pop-soft: #f1f3e6;
 
-  --hero: var(--p-850);
-  --hero-glow-1: var(--p-600);
-  --hero-glow-2: #2b0f6b;
+  --hero: var(--p-700);
+  --hero-glow-1: var(--p-500);
+  --hero-glow-2: var(--p-800);
   --hero-ink: #ffffff;
-  --hero-dim: #c6b8f0;
+  --hero-dim: #d6e9b5;
   --hero-line: rgba(255, 255, 255, 0.14);
 
   --side: var(--p-950);
   --side-2: var(--p-850);
-  --side-line: #241a3a;
+  --side-line: #2c2619;
   --side-ink: #ffffff;
-  --side-dim: #a497c4;
+  --side-dim: #bdb893;
 
-  --track: #e6e0f3;
+  --track: #e1e8cb;
   --code-bg: var(--p-950);
 
   --st-1: var(--p-800);
@@ -78,35 +81,35 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --page: #07050c;
-    --surface: #120a22;
-    --surface-2: #0c0717;
-    --line: #23173d;
-    --line-2: #362656;
+    --page: #0a0905;
+    --surface: #14150b;
+    --surface-2: #0f0f08;
+    --line: #25281a;
+    --line-2: #3a422a;
     --ink: #ffffff;
-    --ink-2: #bdb3d6;
-    --ink-3: #8a7fa8;
+    --ink-2: #cac8ad;
+    --ink-3: #8f8d70;
 
     --accent: var(--p-600);
     --accent-hover: var(--p-500);
     --accent-text: var(--p-300);
-    --accent-soft: #1d1038;
+    --accent-soft: #1b290d;
     --pop: #ffffff;
-    --pop-ink: #0b0614;
+    --pop-ink: #15120c;
     --bad: #ff3d5a;
     --bad-ink: #ff8a9c;
     --bad-soft: #2b0c16;
-    --pop-soft: #1a1426;
+    --pop-soft: #18190f;
 
-    --hero: var(--p-900);
+    --hero: #234708;
     --hero-glow-1: var(--p-600);
-    --hero-glow-2: #2b0f6b;
+    --hero-glow-2: var(--p-850);
 
-    --side: #000000;
+    --side: #050402;
     --side-2: var(--p-850);
-    --side-line: #1a1230;
+    --side-line: #1d1a12;
 
-    --track: #23183d;
+    --track: #252a18;
     --code-bg: #000000;
     color-scheme: dark;
   }
@@ -121,18 +124,17 @@ body { font: 400 14.5px/1.55 var(--text); color: var(--ink); background: var(--p
 button, input, textarea, select { font: inherit; color: inherit; }
 h1, h2, h3 { margin: 0; font-family: var(--mono); letter-spacing: -0.02em; }
 p { margin: 0 0 10px; }
-:focus-visible { outline: 3px solid var(--p-300); outline-offset: 2px; }
-::selection { background: var(--p-500); color: #fff; }
+:focus-visible { outline: 3px solid var(--p-500); outline-offset: 2px; }
+::selection { background: var(--p-300); color: var(--p-950); }
 
 /* ---- shell -------------------------------------------------------------------------------------------------------- */
 
 .shell { display: grid; grid-template-columns: 256px minmax(0, 1fr); height: 100vh; }
 .side { background: var(--side); color: var(--side-ink); display: flex; flex-direction: column; padding: 24px 16px 18px; overflow: auto; border-right: 1px solid var(--side-line); }
 .brand { display: grid; grid-template-columns: 48px 1fr; column-gap: 12px; align-items: center; padding: 0 6px 24px; }
-/* Stott's own mark (img/snowdev.svg): a leaping gazelle, on a deep purple tile */
+/* kiwistack's mark (img/kiwistack.svg): the kiwi slice on its own lime tile */
 .brand-mark { grid-row: span 2; width: 48px; height: 48px; border-radius: 14px; position: relative;
-  background: url("img/snowdev.svg") center / 40px no-repeat, var(--p-800);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
+  background: url("img/kiwistack.svg") center / 48px no-repeat; }
 .brand-name { font: 800 21px/1.05 var(--mono); letter-spacing: -0.03em; }
 .brand-sub { font-size: 12px; color: var(--side-dim); }
 
@@ -142,7 +144,7 @@ p { margin: 0 0 10px; }
   background: transparent; color: var(--side-dim); cursor: pointer; text-align: left; font-weight: 600;
 }
 .nav button:hover { background: var(--side-2); color: #fff; }
-.nav button[aria-current="page"] { background: #fff; color: var(--p-950); }
+.nav button[aria-current="page"] { background: #f9f7e2; color: var(--p-950); }
 .nav-num { font: 800 12px/1 var(--mono); width: 18px; color: var(--p-300); }
 .nav button[aria-current="page"] .nav-num { color: var(--p-600); }
 .nav-label { flex: 1; }
@@ -299,8 +301,8 @@ textarea[readonly] { color: var(--ink-2); }
 .choice input { position: absolute; opacity: 0; pointer-events: none; }
 .choice:has(input:focus-visible) { outline: 3px solid var(--p-300); outline-offset: 2px; }
 .swatch { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line-2); }
-.choice[data-theme="light"] .swatch { background: linear-gradient(135deg, #fff 0 50%, #5521b5 50%); }
-.choice[data-theme="dark"] .swatch { background: linear-gradient(135deg, #000 0 50%, #5521b5 50%); }
+.choice[data-theme="light"] .swatch { background: linear-gradient(135deg, #fbfaf0 0 50%, #3f7a12 50%); }
+.choice[data-theme="dark"] .swatch { background: linear-gradient(135deg, #050402 0 50%, #3f7a12 50%); }
 .choice[data-theme="system"] .swatch { background: linear-gradient(135deg, #fff 0 50%, #000 50%); }
 
 /* ---- stories: a ranked list --------------------------------------------------------------------------------------- */
@@ -394,7 +396,7 @@ tr.file.open { background: var(--accent-soft); box-shadow: inset 4px 0 0 var(--p
 .md li[data-depth="1"] { margin-left: 18px; }
 .md li[data-depth="2"], .md li[data-depth="3"] { margin-left: 36px; }
 .md code { font: 12.5px var(--mono); background: var(--accent-soft); padding: 1px 5px; border-radius: 6px; }
-.md .md-code { margin: 8px 0; padding: 12px 14px; background: var(--code-bg); color: #f3eeff; border-radius: 10px; overflow: auto; white-space: pre; }
+.md .md-code { margin: 8px 0; padding: 12px 14px; background: var(--code-bg); color: #f3f6e1; border-radius: 10px; overflow: auto; white-space: pre; }
 .md .md-code code { background: none; padding: 0; color: inherit; }
 .md blockquote { margin: 8px 0; padding: 2px 12px; border-left: 3px solid var(--line-2); color: var(--ink-2); }
 .md hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
@@ -544,7 +546,7 @@ details.edit[open] > summary { margin-bottom: 14px; }
 .log li.warn::before, .log li.warning::before { background: var(--bad); }
 .log li.text { color: var(--ink-3); }
 .log li.text::before { display: none; }
-.raw { margin: 0; max-height: 300px; overflow: auto; background: var(--code-bg); color: #e6defa; border-radius: 16px; padding: 14px 16px; font: 11.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.raw { margin: 0; max-height: 300px; overflow: auto; background: var(--code-bg); color: #e4ecd0; border-radius: 16px; padding: 14px 16px; font: 11.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* ---- toasts ------------------------------------------------------------------------------------------------------- */
 
@@ -603,7 +605,7 @@ body::after {
 }
 .run-row:active { transform: perspective(900px) translateY(0); box-shadow: 0 0 0 var(--ledge); }
 
-/* hero cards and the sign-off bar: one flat violet block with heavy grain */
+/* hero cards and the sign-off bar: one flat kiwi-green block with heavy grain (and a kiwi slice: the kiwi section) */
 .card.next, .card.summary, .signbar { position: relative; overflow: hidden; isolation: isolate; background: var(--p-600); }
 .card.next::after, .card.summary::after, .signbar::after {
   content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0.45; mix-blend-mode: overlay; background-image: var(--grain);
@@ -681,7 +683,7 @@ h1 .accent { color: var(--mandarin-deep); }
 
 /* in dark, the edge of an outline button is white, and the primary sits on black */
 @media (prefers-color-scheme: dark) {
-  .btn { background: #0c0717; border-color: #fff; color: #fff; box-shadow: 0 4px 0 #fff; }
+  .btn { background: #0f0f08; border-color: #fff; color: #fff; box-shadow: 0 4px 0 #fff; }
   .btn:hover { background: var(--p-850); border-color: #fff; }
   .btn:active:not(:disabled) { box-shadow: 0 0 0 #fff; }
   .btn.small { box-shadow: 0 3px 0 #fff; }
@@ -690,11 +692,11 @@ h1 .accent { color: var(--mandarin-deep); }
   .btn.primary:active:not(:disabled) { box-shadow: 0 0 0 var(--p-800); }
   .btn.primary.small { box-shadow: 0 3px 0 var(--p-800); }
   .btn.primary:disabled, .btn.primary:disabled:hover { border-color: var(--p-500); }
-  .btn.danger { background: #0c0717; }
-  .btn:disabled, .btn:disabled:hover { background: #0c0717; border-color: var(--line-2); color: var(--ink-3); }
+  .btn.danger { background: #0f0f08; }
+  .btn:disabled, .btn:disabled:hover { background: #0f0f08; border-color: var(--line-2); color: var(--ink-3); }
 }
 
-/* on the purple hero cards and the sign-off bar: white keys with a black edge */
+/* on the green hero cards and the sign-off bar: white keys with a black edge */
 .card.next .btn.primary, .summary .btn.primary, .signbar .btn.gold, .signbar .btn.primary,
 .card.next .btn, .summary .btn, .signbar .btn {
   background: #fff; border-color: #000; color: var(--p-950); box-shadow: 0 4px 0 #000;
@@ -704,12 +706,12 @@ h1 .accent { color: var(--mandarin-deep); }
 .signbar .btn.gold:disabled, .signbar .btn.gold:disabled:hover { background: #fff; color: var(--p-950); border-color: #000; opacity: 0.5; }
 .signbar .btn.gold { height: 46px; padding: 0 28px; }
 
-/* ==== acid lime ======================================================================================================
+/* ==== kiwistack lime ======================================================================================================
    The one contrast colour, used sparingly: what needs you (badges, the open tab, the current step, questions), the
    big numbers on the hero cards, and the main button on them. Always with near-black text on it. */
 
-:root { --lime: #c6f432; --lime-hi: #dcff6e; --lime-edge: #0b0614; --pop: var(--lime); --pop-ink: #0b0614; --pop-soft: #f3fbd6; }
-@media (prefers-color-scheme: dark) { :root { --pop: var(--lime); --pop-ink: #0b0614; --pop-soft: #120c1e; } }
+:root { --lime: #bef248; --lime-hi: #d4ff6e; --lime-edge: #15120c; --pop: var(--lime); --pop-ink: #15120c; --pop-soft: #f2fad8; }
+@media (prefers-color-scheme: dark) { :root { --pop: var(--lime); --pop-ink: #15120c; --pop-soft: #141a08; } }
 @media (prefers-color-scheme: light) {
   .chip.note, .needs-you, .mark.note, .tabs button[aria-selected="true"], .questions li::before { box-shadow: inset 0 0 0 1.5px var(--p-950); }
 }
@@ -727,7 +729,7 @@ h1 .accent { color: var(--mandarin-deep); }
 .install-slot { margin-bottom: 20px; }
 .card.install { border: 2px solid var(--pop); }
 .card.install h2 { margin-top: 6px; }
-.cmd { font: 500 14px/1.6 var(--mono); background: var(--code-bg); color: #f3eeff; border-radius: 12px; padding: 14px 18px; margin: 14px 0; white-space: pre-wrap; word-break: break-all; user-select: all; }
+.cmd { font: 500 14px/1.6 var(--mono); background: var(--code-bg); color: #f3f6e1; border-radius: 12px; padding: 14px 18px; margin: 14px 0; white-space: pre-wrap; word-break: break-all; user-select: all; }
 
 /* steps 4 to 8 on this computer: the pull request and the proof check, beside each other */
 .steps-slot:empty { display: none; }
@@ -793,13 +795,13 @@ h1 .accent { color: var(--mandarin-deep); }
 .agent-line { display: grid; grid-template-columns: 220px 220px auto; align-items: center; gap: 12px; }
 
 /* ==== mandarin ======================================================================================================
-   The second contrast colour, a bright mandarin orange. Lime is what needs you; mandarin is what is happening now and
+   The second contrast colour, golden kiwi (the names are the old mandarin orange's). Lime is what needs you; mandarin is what is happening now and
    what to keep an eye on: a role running, a role that ran out of tokens, a checker that isn't independent. It also
    colours the headline's second line and Claude's mark wherever a lane says which agent it runs on. Near-black
    text on it, like the lime. */
 
-:root { --mandarin: #ff8a1f; --mandarin-hi: #ffa64d; --mandarin-deep: #e86a00; --mandarin-ink: #0b0614; --warn-soft: #fff1e3; --warn-ink: #b34d00; }
-@media (prefers-color-scheme: dark) { :root { --warn-soft: #24120a; --warn-ink: #ffb46e; } }
+:root { --mandarin: #f5bd2c; --mandarin-hi: #ffd25e; --mandarin-deep: #8a5c00; --mandarin-ink: #15120c; --warn-soft: #fcf3d6; --warn-ink: #7a5200; }
+@media (prefers-color-scheme: dark) { :root { --warn-soft: #231b06; --warn-ink: #ffd36e; } }
 
 /* running */
 .chip.run { background: var(--mandarin); color: var(--mandarin-ink); }
@@ -815,7 +817,7 @@ h1 .accent { color: var(--mandarin-deep); }
 .msg.warn h3 { color: var(--warn-ink); }
 .toast.warn::before { background: var(--mandarin); }
 
-/* Claude's mark in mandarin, Codex's stays purple */
+/* Claude's mark in mandarin, Codex's stays green */
 .agent[data-agent="claude"] .agent-logo { background: var(--mandarin-deep); }
 @media (prefers-color-scheme: dark) { .agent[data-agent="claude"] .agent-logo { background: var(--mandarin); } }
 
@@ -831,7 +833,7 @@ h1 .accent { color: var(--mandarin-deep); }
 .term-head .btn-row { margin: 0; }
 .term-slot:empty { display: none; }
 .term-slot { margin-top: 14px; }
-.term-host { height: 340px; padding: 10px 4px 10px 12px; background: #0b0614; border: 1px solid #000; border-radius: 12px;
+.term-host { height: 340px; padding: 10px 4px 10px 12px; background: #15120c; border: 1px solid #000; border-radius: 12px;
   box-shadow: 0 4px 0 #000; overflow: hidden; resize: vertical; min-height: 160px; }
 .term-inner { height: 100%; }
 .term-host .xterm-viewport { background: transparent !important; }
@@ -868,3 +870,40 @@ h1 .accent { color: var(--mandarin-deep); }
 
 /* the heading gets focus after moving to another screen (nav.js); a screen reader reads it, no ring is drawn */
 h1[tabindex="-1"]:focus { outline: none; }
+
+/* ==== kiwi ===========================================================================================================
+   The cut kiwi itself, behind things, never behind text you read: a big slice rising from the bottom of the sidebar, a
+   slice cut off in the corner of every hero card and the sign-off bar, a seed ring around the open tab's number, and
+   the lime tile's rounded corners on the story numbers. img/kiwi-slice.svg is the mark without its tile. */
+
+/* inside the sidebar's own box (left 0, bottom 0), so it never makes the sidebar scroll */
+.side::before {
+  content: ""; position: absolute; left: 0; bottom: 0; width: 100%; height: 260px; z-index: -1; pointer-events: none;
+  background: url("img/kiwi-slice.svg") left -120px top 0 / 400px no-repeat; opacity: 0.22;
+}
+@media (prefers-color-scheme: dark) { .side::before { opacity: 0.16; } }
+.demo-badge { position: relative; background: color-mix(in srgb, var(--side-2) 88%, transparent); }
+
+.card.next::before, .card.summary::before {
+  content: ""; position: absolute; right: -90px; top: -90px; width: 300px; height: 300px; z-index: -1; pointer-events: none;
+  background: url("img/kiwi-slice.svg") center / contain no-repeat; opacity: 0.55; transform: rotate(12deg);
+}
+.signbar::before {
+  content: ""; position: absolute; right: -40px; top: 50%; width: 170px; height: 170px; margin-top: -85px; z-index: -1;
+  pointer-events: none; background: url("img/kiwi-slice.svg") center / contain no-repeat; opacity: 0.4;
+}
+.signbar { overflow: hidden; }
+
+/* the flesh's rays, very faint, across the page behind everything */
+.main {
+  background:
+    radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--p-300) 22%, transparent) 0 180px, transparent 420px),
+    repeating-conic-gradient(from 0deg at 100% 0%, color-mix(in srgb, var(--p-300) 14%, transparent) 0 0.6deg, transparent 0.6deg 6deg);
+}
+@media (prefers-color-scheme: dark) {
+  .main {
+    background:
+      radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--p-600) 26%, transparent) 0 180px, transparent 420px),
+      repeating-conic-gradient(from 0deg at 100% 0%, color-mix(in srgb, var(--p-500) 9%, transparent) 0 0.6deg, transparent 0.6deg 6deg);
+  }
+}

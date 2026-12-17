@@ -1,4 +1,4 @@
-// Stott desktop app, main process. All logic is the harness's (harness/API.md); this file opens the window, keeps
+// kiwistack desktop app, main process. All logic is the harness's (harness/API.md); this file opens the window, keeps
 // the renderer locked down, and passes calls over IPC to src/backend.mjs.
 //
 //   electron .                   the real harness, on this machine's settings
@@ -17,7 +17,7 @@ import { SCREENSHOT_STEPS } from './src/screenshot-steps.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const INDEX = join(HERE, 'renderer', 'index.html');
-// The window and taskbar icon: Stott's mark on its tile (icons/, made from icons/icon.svg).
+// The window and taskbar icon: kiwistack's mark on its tile (icons/, made from icons/icon.svg).
 const ICON = join(HERE, 'icons', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 
 function parseArgs(argv) {
@@ -50,7 +50,7 @@ function writePrefs(p) {
 
 // Light, dark or the system's choice. Chromium then reports it as prefers-color-scheme, and the title bar follows.
 const THEMES = ['system', 'light', 'dark'];
-const pageColour = () => (nativeTheme.shouldUseDarkColors ? '#07050c' : '#ffffff');
+const pageColour = () => (nativeTheme.shouldUseDarkColors ? '#0a0905' : '#fbfaf0');
 
 // ---- backend -----------------------------------------------------------------------------------------------------
 
@@ -63,7 +63,7 @@ const send = (event, payload) => {
   if (win && !win.isDestroyed()) win.webContents.send(event, payload);
 };
 
-// ---- while Stott is in the background ------------------------------------------------------------------------------
+// ---- while kiwistack is in the background ------------------------------------------------------------------------------
 // Runs take many minutes, so people switch windows. The taskbar button shows a moving bar while any role or merge
 // runs, and turns red when one ends badly while the window isn't in front. A role that ends while the window isn't in
 // front also gets a Windows notification (unless turned off in Settings); clicking it opens the story's Roles tab.
@@ -74,18 +74,18 @@ let notifyBlocked = false;
 
 /**
  * Windows shows a notification only for an app id that a Start menu shortcut carries. The installer's shortcut can't
- * set one (WScript.Shell), so the installed Stott sets it on the shortcut that starts this very exe, once.
+ * set one (WScript.Shell), so the installed kiwistack sets it on the shortcut that starts this very exe, once.
  */
 function appIdForNotifications() {
   if (process.platform !== 'win32') return;
   if (!app.isPackaged) { app.setAppUserModelId(process.execPath); return; }
-  app.setAppUserModelId('Stott');
-  const link = join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Stott.lnk');
+  app.setAppUserModelId('kiwistack');
+  const link = join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'kiwistack.lnk');
   try {
     if (!existsSync(link)) return;
     const now = shell.readShortcutLink(link);
     if (resolve(now.target).toLowerCase() !== resolve(process.execPath).toLowerCase()) return;
-    if (now.appUserModelId !== 'Stott') shell.writeShortcutLink(link, 'update', { appUserModelId: 'Stott' });
+    if (now.appUserModelId !== 'kiwistack') shell.writeShortcutLink(link, 'update', { appUserModelId: 'kiwistack' });
   } catch (e) { console.error(`notifications: could not set the shortcut's app id: ${e.message}`); }
 }
 
@@ -106,7 +106,7 @@ function watchRole(p) {
   notify(notice, p.slug);
 }
 
-/** A Windows notification for a story, when Stott's window isn't in front; clicking it opens the story's Roles tab. */
+/** A Windows notification for a story, when kiwistack's window isn't in front; clicking it opens the story's Roles tab. */
 function notify(notice, slug) {
   const away = Boolean(win && !win.isDestroyed() && !win.isFocused());
   if (notice?.bad && away) needsLook = true;
@@ -139,7 +139,7 @@ function startBackend(demo) {
 }
 
 /**
- * Whether an IPC message came from the Stott window's own page, and from its top frame: no other page or frame (there
+ * Whether an IPC message came from the kiwistack window's own page, and from its top frame: no other page or frame (there
  * are none today, and remote content is blocked) may call the harness, start roles or use the terminals.
  */
 const fromWindow = (e) => {
@@ -147,7 +147,7 @@ const fromWindow = (e) => {
   const f = e.senderFrame, top = win.webContents.mainFrame;
   return !f || (f.processId === top.processId && f.routingId === top.routingId);
 };
-const NOT_ALLOWED = { ok: false, code: 'NOT_ALLOWED', message: 'Only the Stott window can ask for that.' };
+const NOT_ALLOWED = { ok: false, code: 'NOT_ALLOWED', message: 'Only the kiwistack window can ask for that.' };
 
 /** Every handle() goes through this: the sender check, the backend once it is ready, and errors as { ok: false }. */
 const wrap = (fn) => async (e, ...a) => {
@@ -258,8 +258,8 @@ function openTerminal(dir, { dashboard = false } = {}) {
       // folder goes in through an environment variable inside quotes, never into the command text: cmd expands it,
       // and inside quotes &, ^, %, | and < > in a folder name stay plain characters. A Windows path can't hold ".
       if (dir.includes('"')) throw new Error('The folder name has a quote mark in it.');
-      launch(process.env.ComSpec || 'cmd.exe', ['/d', '/c', `start "Stott" /D "%STOTT_TERMINAL_DIR%" ${ps.join(' ')}`],
-        { ...opts, env: { ...process.env, STOTT_TERMINAL_DIR: dir }, windowsVerbatimArguments: true });
+      launch(process.env.ComSpec || 'cmd.exe', ['/d', '/c', `start "kiwistack" /D "%KIWISTACK_TERMINAL_DIR%" ${ps.join(' ')}`],
+        { ...opts, env: { ...process.env, KIWISTACK_TERMINAL_DIR: dir }, windowsVerbatimArguments: true });
     }
   } else if (process.platform === 'darwin') {
     launch('open', ['-a', 'Terminal', dir], opts);
@@ -275,8 +275,8 @@ function openTerminal(dir, { dashboard = false } = {}) {
 let ptyLib = null;
 try { ptyLib = createRequire(import.meta.url)('node-pty'); } catch { /* no in-app terminal */ }
 // When a ConPTY closes, node-pty lists the console's processes from a helper it starts with child_process.fork, which
-// runs process.execPath as Node.js. Stott.exe has run-as-node switched off (tools/package-win.mjs), so that helper
-// would start a second Stott. Stott ends the shell's process tree itself (endShellTree) before it closes a terminal,
+// runs process.execPath as Node.js. kiwistack.exe has run-as-node switched off (tools/package-win.mjs), so that helper
+// would start a second kiwistack. kiwistack ends the shell's process tree itself (endShellTree) before it closes a terminal,
 // and node-pty's list is just the shell.
 if (ptyLib && process.platform === 'win32') {
   try {
@@ -296,7 +296,7 @@ let nextTerm = 1;
 const size = (n, max) => Math.max(2, Math.min(max, Math.floor(Number(n)) || 0));
 
 ipcMain.handle('term-open', wrap(async (_b, dir, cols, rows) => {
-  if (!ptyLib) return { ok: false, code: 'NO_PTY', message: 'This copy of Stott has no terminal of its own; open one in a new window instead.' };
+  if (!ptyLib) return { ok: false, code: 'NO_PTY', message: 'This copy of kiwistack has no terminal of its own; open one in a new window instead.' };
   if (typeof dir !== 'string' || !existsSync(dir) || !statSync(dir).isDirectory()) return { ok: false, code: 'NO_FOLDER', message: "That folder doesn't exist." };
   const shell = process.platform === 'win32' ? 'powershell.exe' : process.env.SHELL || '/bin/bash';
   const p = ptyLib.spawn(shell, process.platform === 'win32' ? ['-NoLogo'] : [], {
@@ -353,7 +353,7 @@ function createWindow() {
     height: Math.min(860, area.height),
     minWidth: 980,
     minHeight: 640,
-    title: 'Stott',
+    title: 'kiwistack',
     icon: ICON,
     backgroundColor: pageColour(),
     show: false,
@@ -380,7 +380,7 @@ function createWindow() {
 
 function menu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: 'File', submenu: [{ role: 'quit', label: 'Quit Stott' }] },
+    { label: 'File', submenu: [{ role: 'quit', label: 'Quit kiwistack' }] },
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
     { label: 'View', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] },
   ]));
@@ -428,15 +428,15 @@ async function runScreenshots(dir) {
     if (img.isEmpty()) throw new Error(`${step.name}: the capture is empty`);
     writeFileSync(join(dir, `${step.name}.png`), img.toPNG());
     console.log(`saved ${step.name}.png`);
-    // STOTT_SCREEN_TEXT=<folder>: also each screen's text and its element outline, to compare two versions of the app
+    // KIWISTACK_SCREEN_TEXT=<folder>: also each screen's text and its element outline, to compare two versions of the app
     // screen by screen (the pictures differ on every run, by their dates).
-    if (process.env.STOTT_SCREEN_TEXT) {
+    if (process.env.KIWISTACK_SCREEN_TEXT) {
       const t = await win.webContents.executeJavaScript(`(() => {
         const walk = (el, d) => [' '.repeat(d) + el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + [...el.classList].map((c) => '.' + c).join(''), ...[...el.children].flatMap((c) => walk(c, d + 1))];
         return document.querySelector('.shell').innerText + '\\n\\n----\\n' + walk(document.querySelector('.shell'), 0).join('\\n');
       })()`);
-      mkdirSync(process.env.STOTT_SCREEN_TEXT, { recursive: true });
-      writeFileSync(join(process.env.STOTT_SCREEN_TEXT, `${step.name}.txt`), t);
+      mkdirSync(process.env.KIWISTACK_SCREEN_TEXT, { recursive: true });
+      writeFileSync(join(process.env.KIWISTACK_SCREEN_TEXT, `${step.name}.txt`), t);
     }
   }
   if (errors.length) throw new Error(`console errors:\n${errors.join('\n')}`);
@@ -474,7 +474,7 @@ app.whenReady().then(async () => {
   nativeTheme.themeSource = THEMES.includes(theme) ? theme : 'dark';
   const demo = args.demo || Boolean(readPrefs().demo);
   startBackend(demo).catch((e) => {
-    dialog.showErrorBox('Stott could not start', e?.stack || String(e));
+    dialog.showErrorBox('kiwistack could not start', e?.stack || String(e));
     app.exit(1);
   });
   createWindow();
