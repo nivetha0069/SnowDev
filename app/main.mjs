@@ -1,21 +1,23 @@
-// Stott desktop app, main process. All logic is the harness's (harness/API.md); this file opens the window, keeps
+// kiwistack desktop app, main process. All logic is the harness's (harness/API.md); this file opens the window, keeps
 // the renderer locked down, and passes calls over IPC to src/backend.mjs.
 //
 //   electron .                   the real harness, on this machine's settings
 //   electron . --demo            demo mode: a temporary home and app repo, and a fake sbx (src/demo.mjs)
 //   electron . --screenshot DIR  demo mode, capture every screen into DIR as PNG, then quit
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, session, shell } from 'electron';
-import { spawn } from 'node:child_process';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, screen, session, shell } from 'electron';
+import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createBackend } from './src/backend.mjs';
+import { autoNotice, roleNotice } from './src/notices.mjs';
 import { SCREENSHOT_STEPS } from './src/screenshot-steps.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const INDEX = join(HERE, 'renderer', 'index.html');
-// The window and taskbar icon: Stott's mark on its tile (icons/, made from icons/icon.svg).
+// The window and taskbar icon: kiwistack's mark on its tile (icons/, made from icons/icon.svg).
 const ICON = join(HERE, 'icons', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 
 function parseArgs(argv) {
@@ -48,30 +50,112 @@ function writePrefs(p) {
 
 // Light, dark or the system's choice. Chromium then reports it as prefers-color-scheme, and the title bar follows.
 const THEMES = ['system', 'light', 'dark'];
-const pageColour = () => (nativeTheme.shouldUseDarkColors ? '#07050c' : '#ffffff');
+const pageColour = () => (nativeTheme.shouldUseDarkColors ? '#0a0905' : '#fbfaf0');
 
 // ---- backend -----------------------------------------------------------------------------------------------------
 
 let win = null;
 let backend = null;
 let ready = null;
-const send = (event, payload) => { if (win && !win.isDestroyed()) win.webContents.send(event, payload); };
+const send = (event, payload) => {
+  if (event === 'role') watchRole(payload);
+  if (event === 'auto') notify(autoNotice(payload), payload.slug);
+  if (win && !win.isDestroyed()) win.webContents.send(event, payload);
+};
+
+// ---- while kiwistack is in the background ------------------------------------------------------------------------------
+// Runs take many minutes, so people switch windows. The taskbar button shows a moving bar while any role or merge
+// runs, and turns red when one ends badly while the window isn't in front. A role that ends while the window isn't in
+// front also gets a Windows notification (unless turned off in Settings); clicking it opens the story's Roles tab.
+
+const liveLanes = new Set();
+let needsLook = false;
+let notifyBlocked = false;
+
+/**
+ * Windows shows a notification only for an app id that a Start menu shortcut carries. The installer's shortcut can't
+ * set one (WScript.Shell), so the installed kiwistack sets it on the shortcut that starts this very exe, once.
+ */
+function appIdForNotifications() {
+  if (process.platform !== 'win32') return;
+  if (!app.isPackaged) { app.setAppUserModelId(process.execPath); return; }
+  app.setAppUserModelId('kiwistack');
+  const link = join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'kiwistack.lnk');
+  try {
+    if (!existsSync(link)) return;
+    const now = shell.readShortcutLink(link);
+    if (resolve(now.target).toLowerCase() !== resolve(process.execPath).toLowerCase()) return;
+    if (now.appUserModelId !== 'kiwistack') shell.writeShortcutLink(link, 'update', { appUserModelId: 'kiwistack' });
+  } catch (e) { console.error(`notifications: could not set the shortcut's app id: ${e.message}`); }
+}
+
+function showProgress() {
+  if (!win || win.isDestroyed()) return;
+  if (needsLook && !win.isFocused()) win.setProgressBar(1, { mode: 'error' });
+  else if (liveLanes.size) win.setProgressBar(2, { mode: 'indeterminate' });
+  else win.setProgressBar(-1);
+}
+
+function watchRole(p) {
+  if (p?.type !== 'state' || !p.session) return;
+  const k = `${p.slug}/${p.role}`;
+  const live = ['starting', 'running', 'stopping'].includes(p.session.status);
+  const wasLive = liveLanes.has(k);
+  if (live) liveLanes.add(k); else liveLanes.delete(k);
+  const notice = !live && wasLive ? roleNotice(p.slug, p.role, p.session) : null;
+  notify(notice, p.slug);
+}
+
+/** A Windows notification for a story, when kiwistack's window isn't in front; clicking it opens the story's Roles tab. */
+function notify(notice, slug) {
+  const away = Boolean(win && !win.isDestroyed() && !win.isFocused());
+  if (notice?.bad && away) needsLook = true;
+  showProgress();
+  if (!notice || !away || args.screenshot || readPrefs().notifications === false || !Notification.isSupported()) return;
+  const n = new Notification({ title: notice.title, body: notice.body, icon: ICON, silent: !notice.bad });
+  n.on('click', () => {
+    if (!win || win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    win.webContents.send('open-run', { slug, tab: 'board' });
+  });
+  n.on('failed', (_e, error) => {
+    console.error(`notification failed: ${error}`);
+    // Windows' own settings turned notifications off: Settings says so, rather than the switch looking broken.
+    if (/Settings prevent/i.test(String(error))) notifyBlocked = true;
+  });
+  n.show();
+}
 
 function startBackend(demo) {
   ready = (async () => {
     if (backend) await backend.close();
     backend = null;
-    backend = await createBackend({ demo, send, demoOptions: args.screenshot ? { delay: 350 } : {} });
+    backend = await createBackend({ demo, send, demoOptions: args.screenshot ? { delay: 350 } : {}, logDir: join(app.getPath('userData'), 'role-logs') });
     return backend;
   })();
   return ready;
 }
 
-const wrap = (fn) => async (_e, ...a) => {
+/**
+ * Whether an IPC message came from the kiwistack window's own page, and from its top frame: no other page or frame (there
+ * are none today, and remote content is blocked) may call the harness, start roles or use the terminals.
+ */
+const fromWindow = (e) => {
+  if (!win || win.isDestroyed() || e.sender !== win.webContents) return false;
+  const f = e.senderFrame, top = win.webContents.mainFrame;
+  return !f || (f.processId === top.processId && f.routingId === top.routingId);
+};
+const NOT_ALLOWED = { ok: false, code: 'NOT_ALLOWED', message: 'Only the kiwistack window can ask for that.' };
+
+/** Every handle() goes through this: the sender check, the backend once it is ready, and errors as { ok: false }. */
+const wrap = (fn) => async (e, ...a) => {
+  if (!fromWindow(e)) return NOT_ALLOWED;
   try {
     return await fn(await ready, ...a);
   } catch (e) {
-    return { ok: false, code: e?.code || 'ERROR', message: e?.message || String(e) };
+    return { ok: false, code: e?.code || 'ERROR', message: e?.message || String(e), ...(e?.command ? { command: String(e.command) } : {}) };
   }
 };
 const ok = (value) => ({ ok: true, value });
@@ -82,12 +166,22 @@ ipcMain.handle('info', wrap(async (b) => ok({
   demoForced: args.demo,
   features: { ...b.features, pty: Boolean(ptyLib) },
   theme: nativeTheme.themeSource,
+  notifications: readPrefs().notifications !== false,
+  notifyBlocked,
   screenshot: Boolean(args.screenshot),
   version: app.getVersion(),
   platform: process.platform,
+  // Where the sign-ins terminal in Settings opens: your home folder, or demo mode's own.
+  home: b.demo ? b.demoBase : app.getPath('home'),
 })));
 ipcMain.handle('harness', wrap((b, name, callArgs) => b.call(String(name), Array.isArray(callArgs) ? callArgs : [])));
-ipcMain.handle('start-role', wrap((b, slug, role, opts) => b.startRole(String(slug), String(role), { agent: typeof opts?.agent === 'string' ? opts.agent : null })));
+ipcMain.handle('start-role', wrap((b, slug, role, opts) => b.startRole(String(slug), String(role), { agent: typeof opts?.agent === 'string' ? opts.agent : null, tree: opts?.tree === 'pr' ? 'pr' : opts?.tree === 'dev' ? 'dev' : null })));
+// Auto-advance: what it would act on, turning it on (with what the person confirmed) or off, and its last status.
+ipcMain.handle('auto-targets', wrap((b, slug) => b.autoTargets(String(slug))));
+ipcMain.handle('set-auto-advance', wrap((b, slug, opts) => b.setAutoAdvance(String(slug), {
+  on: Boolean(opts?.on), verifier: Boolean(opts?.verifier), alias: opts?.alias, host: opts?.host, remote: opts?.remote,
+})));
+ipcMain.handle('auto-status', wrap(async (b, slug) => b.autoStatus(String(slug))));
 ipcMain.handle('stop-role', wrap((b, slug, role) => b.stopRole(String(slug), String(role))));
 ipcMain.handle('role-sessions', wrap(async (b, slug) => ok(b.roleSessions(String(slug)))));
 ipcMain.handle('set-demo', wrap(async (b, on) => {
@@ -98,6 +192,15 @@ ipcMain.handle('set-demo', wrap(async (b, on) => {
   setTimeout(() => win?.webContents.reload(), 50);
   return ok(Boolean(on));
 }));
+ipcMain.handle('set-notifications', wrap(async (_b, on) => {
+  if (!args.screenshot) writePrefs({ notifications: Boolean(on) });
+  return ok(Boolean(on));
+}));
+// Posts the reviewer's verdicts on the pull request: a public comment. The page sends the pull request the person
+// confirmed; the backend refuses if the run's pull request is another one now.
+ipcMain.handle('saved-logs', wrap(async (b, slug) => b.savedLogs(String(slug))));
+ipcMain.handle('saved-log', wrap(async (b, slug, role) => b.savedLog(String(slug), String(role))));
+ipcMain.handle('post-review', wrap(async (b, slug, url) => b.postReview(String(slug), String(url))));
 ipcMain.handle('set-theme', wrap(async (_b, theme) => {
   if (!THEMES.includes(theme)) return { ok: false, code: 'BAD_THEME', message: `The theme is one of ${THEMES.join(', ')}.` };
   nativeTheme.themeSource = theme;
@@ -151,10 +254,12 @@ function openTerminal(dir, { dashboard = false } = {}) {
     if (hasWt) {
       launch(join(apps, 'wt.exe'), ['-w', 'new', '-d', dir, ...(dashboard ? ps : [])], opts);
     } else {
-      // start gives PowerShell a console window of its own; spawned directly it would find no input and exit.
-      // dir is a folder that exists, and a Windows path holds no quote marks, so quoting it is enough.
-      launch(process.env.ComSpec || 'cmd.exe', ['/d', '/c', `start "Stott" /D "${dir}" ${ps.join(' ')}`],
-        { ...opts, windowsVerbatimArguments: true });
+      // start gives PowerShell a console window of its own; spawned directly it would find no input and exit. The
+      // folder goes in through an environment variable inside quotes, never into the command text: cmd expands it,
+      // and inside quotes &, ^, %, | and < > in a folder name stay plain characters. A Windows path can't hold ".
+      if (dir.includes('"')) throw new Error('The folder name has a quote mark in it.');
+      launch(process.env.ComSpec || 'cmd.exe', ['/d', '/c', `start "kiwistack" /D "%KIWISTACK_TERMINAL_DIR%" ${ps.join(' ')}`],
+        { ...opts, env: { ...process.env, KIWISTACK_TERMINAL_DIR: dir }, windowsVerbatimArguments: true });
     }
   } else if (process.platform === 'darwin') {
     launch('open', ['-a', 'Terminal', dir], opts);
@@ -169,15 +274,29 @@ function openTerminal(dir, { dashboard = false } = {}) {
 
 let ptyLib = null;
 try { ptyLib = createRequire(import.meta.url)('node-pty'); } catch { /* no in-app terminal */ }
+// When a ConPTY closes, node-pty lists the console's processes from a helper it starts with child_process.fork, which
+// runs process.execPath as Node.js. kiwistack.exe has run-as-node switched off (tools/package-win.mjs), so that helper
+// would start a second kiwistack. kiwistack ends the shell's process tree itself (endShellTree) before it closes a terminal,
+// and node-pty's list is just the shell.
+if (ptyLib && process.platform === 'win32') {
+  try {
+    const { WindowsPtyAgent } = createRequire(import.meta.url)('node-pty/lib/windowsPtyAgent');
+    WindowsPtyAgent.prototype._getConsoleProcessList = function shellOnly() { return Promise.resolve([this._innerPid]); };
+  } catch { /* another node-pty layout: its own helper runs */ }
+}
+/** Ends a terminal's shell and everything it started (taskkill /T), then closes the pty. */
+function endShellTree(p) {
+  if (process.platform === 'win32' && Number.isInteger(p.pid) && p.pid > 0) {
+    spawnSync(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true, timeout: 5000, stdio: 'ignore' });
+  }
+  try { p.kill(); } catch { /* already gone */ }
+}
 const terms = new Map();
 let nextTerm = 1;
-const fromWindow = (e) => win && e.sender === win.webContents;
 const size = (n, max) => Math.max(2, Math.min(max, Math.floor(Number(n)) || 0));
-const ownWindow = (fn) => (e, ...a) => (fromWindow(e) ? fn(e, ...a)
-  : { ok: false, code: 'NOT_ALLOWED', message: 'Only the Stott window can use its terminals.' });
 
-ipcMain.handle('term-open', ownWindow(wrap(async (_b, dir, cols, rows) => {
-  if (!ptyLib) return { ok: false, code: 'NO_PTY', message: 'This copy of Stott has no terminal of its own; open one in a new window instead.' };
+ipcMain.handle('term-open', wrap(async (_b, dir, cols, rows) => {
+  if (!ptyLib) return { ok: false, code: 'NO_PTY', message: 'This copy of kiwistack has no terminal of its own; open one in a new window instead.' };
   if (typeof dir !== 'string' || !existsSync(dir) || !statSync(dir).isDirectory()) return { ok: false, code: 'NO_FOLDER', message: "That folder doesn't exist." };
   const shell = process.platform === 'win32' ? 'powershell.exe' : process.env.SHELL || '/bin/bash';
   const p = ptyLib.spawn(shell, process.platform === 'win32' ? ['-NoLogo'] : [], {
@@ -191,18 +310,18 @@ ipcMain.handle('term-open', ownWindow(wrap(async (_b, dir, cols, rows) => {
     if (!win?.isDestroyed()) win?.webContents.send('term', { id, type: 'exit', code: exitCode });
   });
   return ok({ id, shell, dir });
-})));
+}));
 ipcMain.on('term-write', (e, id, data) => { if (fromWindow(e)) terms.get(id)?.write(String(data)); });
 ipcMain.on('term-resize', (e, id, cols, rows) => {
   if (!fromWindow(e)) return;
   try { terms.get(id)?.resize(size(cols, 500), size(rows, 200)); } catch { /* it has just exited */ }
 });
-ipcMain.handle('term-close', ownWindow(wrap(async (_b, id) => {
+ipcMain.handle('term-close', wrap(async (_b, id) => {
   const p = terms.get(id);
-  if (p) { terms.delete(id); try { p.kill(); } catch { /* already gone */ } }
+  if (p) { terms.delete(id); endShellTree(p); }
   return ok(true);
-})));
-const closeTerminals = () => { for (const p of terms.values()) { try { p.kill(); } catch { /* already gone */ } } terms.clear(); };
+}));
+const closeTerminals = () => { for (const p of terms.values()) endShellTree(p); terms.clear(); };
 
 ipcMain.handle('open-terminal', wrap(async (_b, path, dashboard) => {
   if (typeof path !== 'string' || !existsSync(path) || !statSync(path).isDirectory()) return { ok: false, code: 'NO_FOLDER', message: "That folder doesn't exist." };
@@ -234,7 +353,7 @@ function createWindow() {
     height: Math.min(860, area.height),
     minWidth: 980,
     minHeight: 640,
-    title: 'Stott',
+    title: 'kiwistack',
     icon: ICON,
     backgroundColor: pageColour(),
     show: false,
@@ -251,6 +370,8 @@ function createWindow() {
   });
   // Started by a hidden process (the installer), Windows may open the window minimized: bring it up.
   win.once('ready-to-show', () => { win.show(); if (win.isMinimized()) win.restore(); });
+  // Back in front: the red taskbar bar has been seen.
+  win.on('focus', () => { needsLook = false; showProgress(); });
   // A reloaded page has lost its terminals' screens: end their shells rather than leave them running unseen.
   win.webContents.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) closeTerminals(); });
   win.loadFile(INDEX);
@@ -259,7 +380,7 @@ function createWindow() {
 
 function menu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: 'File', submenu: [{ role: 'quit', label: 'Quit Stott' }] },
+    { label: 'File', submenu: [{ role: 'quit', label: 'Quit kiwistack' }] },
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
     { label: 'View', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] },
   ]));
@@ -277,8 +398,8 @@ async function runScreenshots(dir) {
   mkdirSync(dir, { recursive: true });
   const waitFor = (name) => new Promise((res, rej) => {
     const timer = setTimeout(() => rej(new Error(`screen ${name} never said it was ready`)), 60_000);
-    const listener = (_e, msg) => {
-      if (msg?.name !== name) return;
+    const listener = (e, msg) => {
+      if (!fromWindow(e) || msg?.name !== name) return;
       clearTimeout(timer);
       ipcMain.removeListener('screenshot-ready', listener);
       if (msg.error) rej(new Error(`${name}: ${msg.error}`));
@@ -297,14 +418,46 @@ async function runScreenshots(dir) {
       throw e;
     }
     await new Promise((r) => setTimeout(r, 400));
+    // The screenshots are published with the app: the home folder (and so the account name) in a demo path becomes
+    // C:\Users\you on the page, and a screen that still shows it fails rather than be saved.
+    const left = await win.webContents.executeJavaScript(`(${hideHome})(${JSON.stringify(homedir())})`);
+    if (left) throw new Error(`${step.name}: the screen still shows the home folder (${left})`);
     win.webContents.invalidate();
     await new Promise((r) => setTimeout(r, 120));
     const img = await win.webContents.capturePage();
     if (img.isEmpty()) throw new Error(`${step.name}: the capture is empty`);
     writeFileSync(join(dir, `${step.name}.png`), img.toPNG());
     console.log(`saved ${step.name}.png`);
+    // KIWISTACK_SCREEN_TEXT=<folder>: also each screen's text and its element outline, to compare two versions of the app
+    // screen by screen (the pictures differ on every run, by their dates).
+    if (process.env.KIWISTACK_SCREEN_TEXT) {
+      const t = await win.webContents.executeJavaScript(`(() => {
+        const walk = (el, d) => [' '.repeat(d) + el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + [...el.classList].map((c) => '.' + c).join(''), ...[...el.children].flatMap((c) => walk(c, d + 1))];
+        return document.querySelector('.shell').innerText + '\\n\\n----\\n' + walk(document.querySelector('.shell'), 0).join('\\n');
+      })()`);
+      mkdirSync(process.env.KIWISTACK_SCREEN_TEXT, { recursive: true });
+      writeFileSync(join(process.env.KIWISTACK_SCREEN_TEXT, `${step.name}.txt`), t);
+    }
   }
   if (errors.length) throw new Error(`console errors:\n${errors.join('\n')}`);
+}
+
+/**
+ * Runs in the page (as source text, in screenshot mode): replaces the home folder in every text node, input and text
+ * area with C:\Users\you, then returns what still names it (an empty string when nothing does).
+ */
+function hideHome(home) {
+  const parts = home.split(/[\\/]/).filter(Boolean).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const re = new RegExp(parts.join('[\\\\/]'), 'gi');
+  const user = home.split(/[\\/]/).filter(Boolean).at(-1);
+  const swap = (t) => t.replace(re, (m) => (m.includes('/') ? 'C:/Users/you' : 'C:\\Users\\you'));
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (re.test(n.nodeValue)) { re.lastIndex = 0; n.nodeValue = swap(n.nodeValue); }
+  for (const el of document.querySelectorAll('input, textarea')) if (re.test(el.value)) { re.lastIndex = 0; el.value = swap(el.value); }
+  re.lastIndex = 0;
+  const all = document.body.innerText + [...document.querySelectorAll('input, textarea')].map((el) => el.value).join(' ');
+  const i = user ? all.toLowerCase().indexOf(user.toLowerCase()) : -1;
+  return i < 0 ? '' : all.slice(Math.max(0, i - 30), i + user.length + 10);
 }
 
 // ---- lifecycle ---------------------------------------------------------------------------------------------------
@@ -313,6 +466,7 @@ if (!args.screenshot && !app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
 app.whenReady().then(async () => {
+  appIdForNotifications();
   lockDown();
   menu();
   // Screenshots start light whatever this computer uses; the dark ones switch on their own.
@@ -320,7 +474,7 @@ app.whenReady().then(async () => {
   nativeTheme.themeSource = THEMES.includes(theme) ? theme : 'dark';
   const demo = args.demo || Boolean(readPrefs().demo);
   startBackend(demo).catch((e) => {
-    dialog.showErrorBox('Stott could not start', e?.stack || String(e));
+    dialog.showErrorBox('kiwistack could not start', e?.stack || String(e));
     app.exit(1);
   });
   createWindow();

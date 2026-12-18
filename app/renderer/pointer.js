@@ -1,6 +1,6 @@
 // The cursor, for styles.css's wrapped section: on the story row under it, --tx and --ty (-0.5 to 0.5), which lean the
 // row towards the cursor. One update per frame. Nothing here changes what a screen says; with reduced motion nothing is
-// set. (The ink behind the screens follows the cursor itself, in flow.js.)
+// set.
 'use strict';
 
 (() => {

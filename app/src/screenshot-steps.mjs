@@ -20,4 +20,12 @@ export const SCREENSHOT_STEPS = [
   { name: '16-run-overview-dark', action: 'run-overview-dark' },
   { name: '17-sign-off-dark', action: 'sign-off-dark' },
   { name: '18-board-dark', action: 'board-dark' },
+  { name: '19-board-verifier', action: 'board-verifier' },
+  { name: '20-verifier-sign-in', action: 'verifier-sign-in' },
+  { name: '21-sign-ins', action: 'sign-ins' },
+  { name: '22-pull-request', action: 'pull-request' },
+  { name: '23-proof-check', action: 'proof-check' },
+  { name: '24-fix-rounds', action: 'fix-rounds' },
+  { name: '25-instance-check', action: 'instance-check' },
+  { name: '26-auto-advance', action: 'auto-advance' },
 ];

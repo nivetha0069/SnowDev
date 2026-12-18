@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash",
+      "NotebookEdit",
+      "WebSearch",
+      "WebFetch",
+      "Agent",
+      "Workflow",
+      "mcp__mcp-gateway"
+    ]
+  }
+}

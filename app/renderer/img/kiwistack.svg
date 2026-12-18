@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="512" height="512">
+  <!-- kiwistack's mark: a kiwi slice on its lime tile, as in plugins/kiwistack/.claude-plugin/icon.png. The app icon
+       (rendered to icon.png and icon.ico) and the sidebar mark (renderer/img/kiwistack.svg is this same file). -->
+  <rect width="1024" height="1024" rx="208" fill="#bef248"/>
+  <circle cx="512" cy="512" r="370" fill="#6e4a2a"/>
+  <circle cx="512" cy="512" r="340" fill="#78be34"/>
+  <circle cx="512" cy="512" r="274" fill="#a9dc54"/>
+  <path d="M608.0 512.0L770.0 512.0 M604.7 532.7L761.2 578.8 M595.1 552.0L735.4 641.0 M579.9 568.6L694.4 694.4 M560.0 581.3L641.0 735.4 M536.8 589.3L578.8 761.2 M512.0 592.0L512.0 770.0 M487.2 589.3L445.2 761.2 M464.0 581.3L383.0 735.4 M444.1 568.6L329.6 694.4 M428.9 552.0L288.6 641.0 M419.3 532.7L262.8 578.8 M416.0 512.0L254.0 512.0 M419.3 491.3L262.8 445.2 M428.9 472.0L288.6 383.0 M444.1 455.4L329.6 329.6 M464.0 442.7L383.0 288.6 M487.2 434.7L445.2 262.8 M512.0 432.0L512.0 254.0 M536.8 434.7L578.8 262.8 M560.0 442.7L641.0 288.6 M579.9 455.4L694.4 329.6 M595.1 472.0L735.4 383.0 M604.7 491.3L761.2 445.2" stroke="#d6f2a4" stroke-width="8" stroke-linecap="butt"/>
+  <ellipse cx="512" cy="512" rx="111" ry="89" fill="#f9f7e2"/>
+  <g fill="#1b1712">
+    <ellipse cx="531.2" cy="377.0" rx="16" ry="30" transform="rotate(3.3 531.2 377.0)"/>
+    <ellipse cx="598.2" cy="397.4" rx="16" ry="30" transform="rotate(12.7 598.2 397.4)"/>
+    <ellipse cx="648.1" cy="440.5" rx="16" ry="30" transform="rotate(12.5 648.1 440.5)"/>
+    <ellipse cx="671.1" cy="497.8" rx="16" ry="30" transform="rotate(2.9 671.1 497.8)"/>
+    <ellipse cx="662.6" cy="557.9" rx="16" ry="30" transform="rotate(-8.9 662.6 557.9)"/>
+    <ellipse cx="624.3" cy="608.9" rx="16" ry="30" transform="rotate(-14.0 624.3 608.9)"/>
+    <ellipse cx="563.7" cy="640.7" rx="16" ry="30" transform="rotate(-8.6 563.7 640.7)"/>
+    <ellipse cx="492.8" cy="647.0" rx="16" ry="30" transform="rotate(3.3 492.8 647.0)"/>
+    <ellipse cx="425.8" cy="626.6" rx="16" ry="30" transform="rotate(12.7 425.8 626.6)"/>
+    <ellipse cx="375.9" cy="583.5" rx="16" ry="30" transform="rotate(12.5 375.9 583.5)"/>
+    <ellipse cx="352.9" cy="526.2" rx="16" ry="30" transform="rotate(2.9 352.9 526.2)"/>
+    <ellipse cx="361.4" cy="466.1" rx="16" ry="30" transform="rotate(-8.9 361.4 466.1)"/>
+    <ellipse cx="399.7" cy="415.1" rx="16" ry="30" transform="rotate(-14.0 399.7 415.1)"/>
+    <ellipse cx="460.3" cy="383.3" rx="16" ry="30" transform="rotate(-8.6 460.3 383.3)"/>
+  </g>
+</svg>

@@ -102,6 +102,24 @@ function codex(o) {
 }
 
 /**
+ * Google's Antigravity CLI (agy) with --output-format stream-json. Only its first and last events are known for sure
+ * ("init", and "result" with status, num_turns, duration_seconds and usage); the ones in between show nothing rather
+ * than a guess.
+ */
+function agy(o) {
+  if (typeof o.event !== 'string') return null;
+  if (o.event === 'init') return [{ kind: 'feed', icon: 'start', text: 'The agent started.' }];
+  if (o.event === 'result' && o.result) {
+    const r = o.result;
+    const bits = [r.num_turns ? `${r.num_turns} turns` : '', duration(r.duration_seconds != null ? r.duration_seconds * 1000 : null), tokens(r.usage)].filter(Boolean);
+    const failed = r.status && !/^success$/i.test(r.status);
+    return [{ kind: 'feed', icon: failed ? 'warn' : 'done', text: `${failed ? `The agent stopped (${r.status})` : 'The agent finished'}${bits.length ? `: ${bits.join(', ')}` : ''}.` }];
+  }
+  if (o.event === 'error') return [{ kind: 'feed', icon: 'warn', text: `The agent hit an error: ${short(o.error?.message || o.message || 'no details')}` }];
+  return [];
+}
+
+/**
  * One log line in, the entries to show out. kind: 'progress' (the harness's "> ..." lines), 'warning' ("! ..."),
  * 'feed' (a readable summary of an agent JSON line), 'text' (any other plain line). JSON nobody recognises gives [].
  */
@@ -115,7 +133,7 @@ export function describeLine(line) {
     let o;
     try { o = JSON.parse(t); } catch { return [{ kind: 'text', text: short(t) }]; }
     if (!o || typeof o !== 'object') return [];
-    return claude(o) ?? codex(o) ?? [];
+    return claude(o) ?? codex(o) ?? agy(o) ?? [];
   }
   return [{ kind: 'text', text: short(t) }];
 }

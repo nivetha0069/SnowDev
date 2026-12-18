@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('snowdev', {
   info: () => unwrap(ipcRenderer.invoke('info')),
   setDemo: (on) => unwrap(ipcRenderer.invoke('set-demo', Boolean(on))),
   setTheme: (theme) => unwrap(ipcRenderer.invoke('set-theme', String(theme))),
+  setNotifications: (on) => unwrap(ipcRenderer.invoke('set-notifications', Boolean(on))),
 
   loadSettings: () => call('loadSettings'),
   saveSettings: (partial) => call('saveSettings', partial),
@@ -25,16 +26,41 @@ contextBridge.exposeInMainWorld('snowdev', {
   saveAcceptance: (slug, text) => call('saveAcceptance', slug, text),
   signOff: (slug, opts) => call('signOff', slug, opts),
   recordInstall: (slug, opts) => call('recordInstall', slug, opts),
+  recordPr: (slug, opts) => call('recordPr', slug, opts),
+  runGate: (slug) => call('runGate', slug),
+  allowRound: (slug, opts) => call('allowRound', slug, opts),
+  // A public comment on the pull request: url is the one the person confirmed.
+  postReview: (slug, url) => unwrap(ipcRenderer.invoke('post-review', String(slug), String(url))),
+  savedLogs: (slug) => unwrap(ipcRenderer.invoke('saved-logs', String(slug))),
+  savedLog: (slug, role) => unwrap(ipcRenderer.invoke('saved-log', String(slug), String(role))),
 
   startRole: (slug, role, opts) => unwrap(ipcRenderer.invoke('start-role', slug, role, opts || {})),
   roleAgents: () => call('roleAgents'),
   setRoleAgent: (role, agent) => call('setRoleAgent', role, agent),
+  setRunModel: (slug, role, model) => call('setRunModel', slug, role, model),
+  sandboxesOf: (slug, opts) => call('sandboxesOf', String(slug), { check: Boolean(opts?.check) }),
   stopRole: (slug, role) => unwrap(ipcRenderer.invoke('stop-role', slug, role)),
   roleSessions: (slug) => unwrap(ipcRenderer.invoke('role-sessions', slug)),
+  installTarget: (slug, opts) => call('installTarget', String(slug), { tree: opts?.tree === 'pr' ? 'pr' : 'dev' }),
+  autoTargets: (slug) => unwrap(ipcRenderer.invoke('auto-targets', String(slug))),
+  setAutoAdvance: (slug, opts) => unwrap(ipcRenderer.invoke('set-auto-advance', String(slug), opts || {})),
+  autoStatus: (slug) => unwrap(ipcRenderer.invoke('auto-status', String(slug))),
+  onAuto: (fn) => {
+    const listener = (_e, payload) => fn(payload);
+    ipcRenderer.on('auto', listener);
+    return () => ipcRenderer.removeListener('auto', listener);
+  },
   onRole: (fn) => {
     const listener = (_e, payload) => fn(payload);
     ipcRenderer.on('role', listener);
     return () => ipcRenderer.removeListener('role', listener);
+  },
+
+  // A notification was clicked: open that story.
+  onOpenRun: (fn) => {
+    const listener = (_e, payload) => fn(payload);
+    ipcRenderer.on('open-run', listener);
+    return () => ipcRenderer.removeListener('open-run', listener);
   },
 
   pickFolder: (opts) => unwrap(ipcRenderer.invoke('pick-folder', opts || {})),

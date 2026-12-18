@@ -142,6 +142,10 @@ export async function checkSetup(ctx) {
     const where = await which(ctx, id);
     add(id, label, Boolean(where), where ? `${where} (${note}).` : `Not found on this machine. Only needed to try it outside a sandbox; ${note}.`);
   }
+  // The crawler reads pages through Firecrawl. Without it a crawl sources nothing, but runs with the crawl off still work.
+  const fire = (await ctx.exec(sbxPath(ctx), ['mcp', 'inspect', 'firecrawl'])).code === 0;
+  add('firecrawl', 'Firecrawl server for the crawler', fire, fire ? 'Registered with sbx as "firecrawl".' : 'Not registered with sbx, so the crawler cannot read pages. Store your key with "sbx secret set mcp:firecrawl:api-key", then add the server with "sbx mcp add firecrawl" (the URL is in the Firecrawl MCP docs). Only needed for runs with the crawl on.');
+  for (const c of checks) if (c.id === 'firecrawl' && !c.ok) c.optional = true;
   // claude and codex run inside the sandboxes, so a missing host copy is a note, not a blocker.
   for (const c of checks) if ((c.id === 'claude' || c.id === 'codex') && !c.ok) c.optional = true;
   return checks;

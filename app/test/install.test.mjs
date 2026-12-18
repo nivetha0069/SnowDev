@@ -21,8 +21,11 @@ test('a harness without the install step: no recordInstall, and the test round i
   const harness = fakeHarness({ installs: false });
   const b = await createBackend({ harness });
   assert.equal(b.features.installs, false);
-  // This branch's createRun takes { story, title, crawl }: no scope documents.
-  assert.equal(b.features.scope, false);
+  // Scope documents follow the harness on disk (createRun's parameters), not the fake.
+  assert.equal(typeof b.features.scope, 'boolean');
+  // A harness without roleAgents has no verifier either.
+  assert.equal(b.features.verifier, false);
+  assert.equal((await b.startRole('s1', 'verifier')).code, 'NOT_IN_HARNESS');
   const r = await b.call('recordInstall', ['s1', { name: 'N' }]);
   assert.equal(r.code, 'NOT_IN_HARNESS');
   const t = await b.startRole('s1', 'developer:test');
@@ -42,6 +45,8 @@ test('a harness with the install step: recordInstall passes through, and the tes
 
   const first = await b.startRole('s1', 'developer');
   assert.ok(first.ok);
+  // The test round works in the developer's worktree, so it starts once the developer has finished.
+  await new Promise((res) => setTimeout(res, 20));
   const test = await b.startRole('s1', 'developer:test');
   assert.ok(test.ok, test.message);
   assert.deepEqual(harness.started, [

@@ -37,14 +37,21 @@ Write `tests.md` in the run folder: each criterion, its test, and anything you c
 
 ## Phase 2: prove the build
 
-The harness has merged your branch into the developer's, installed it on dev, and given you a fresh working tree
-of the merged branch. Now you may read everything. Write only in the run folder: the harness commits `qa.md` and
+The harness has merged your branch into the developer's and built it, the person has installed that commit on the
+instance, and you have a fresh working tree of the merged branch. Now you may read everything. Write only in the run folder: the harness commits `qa.md` and
 nothing else of yours in this phase.
 Follow `$KIWI_ROOT/plugins/kiwistack/agents/kiwi-qa.md`, with these changes:
 
 - **ATF:** run both suites with `sn_atf_run_suite`: `<scope> - acceptance` (yours) and the developer's. Every failing
   acceptance test is a `must` finding, with the test, the step and the message as its proof. Read `ci.log` in the run
-  folder for the same suites on the test instance.
+  folder for the same suites on the test instance, if there is one; until CI is built there isn't.
+- **Owner:** a failing acceptance test means the build or the test is wrong. Decide which from `acceptance.md`,
+  `decisions.md` (it holds decisions taken after sign-off), `scope.md` if there is one, and what is on the instance,
+  and give the reason in the finding. Start each finding with its owner: `Owner: developer` when the build misses the
+  criterion; `Owner: tester` when the test asks for something the criteria and decisions don't, reads the wrong table
+  or field, or uses a method the platform refuses in a scoped app; `Owner: person` when the criterion needs an admin
+  step on the instance, with the step. A finding you can't place goes to the developer. Read the whole failing test,
+  not only the failed line: a test stops at its first failed assertion, so say which assertions never ran.
 - **Counts:** for every number the build shows or `acceptance.md` names, run the `sn_query` that applies the
   `domain.md` definition, as kiwi-qa's step 1 says.
 - **Browser:** only for a UI Builder page, and only if this sandbox has a browser. Otherwise mark each width,
@@ -64,7 +71,23 @@ Write `qa.md` in the run folder in kiwi-qa's shape, with `## Counts`, `## Intera
 `$KIWI_ROOT/plugins/kiwistack/skills/kiwi-team/references/findings.md`; a suspicion you couldn't prove goes under
 `## Not proven`.
 
+## Fix rounds
+
+The harness may start you again on your acceptance branch for a fix round, with tester-2's `qa.md` and the current
+`decisions.md` in the run folder. For every finding marked `Owner: tester`, fix the test in `src/fluent/acceptance/`
+so it checks the criterion as `acceptance.md` and `decisions.md` define it, or dispute the finding if the test was
+right. Take names, tables and fields from what `qa.md` proves about the build only where the criterion and the
+decisions leave the choice open; never weaken a test to fit the build. Where the platform refuses a method, use
+another that proves the same thing, or disable the test and say why. Leave findings marked `Owner: developer` or
+`Owner: person` alone. `decisions.md` may hold decisions newer than `qa.md`: where one says what a test must check,
+it wins over the finding, including restoring an assertion an earlier fix round relaxed. Name the decision in
+`tests.md`.
+
+Add `## Fix round <n>` to `tests.md`, one line per finding: `Fixed`, `Disputed: <why>` or `Disabled: <why>`. Run
+`now-sdk build` as in phase 1; you still install nothing.
+
 ## Done
 
 Phase 1: reply with the number of tests written and the criterion hardest to test.
 Phase 2: reply with pass or fail, the worst finding, and the path to `qa.md`.
+Fix round: reply with how many findings you fixed, disputed and disabled.
