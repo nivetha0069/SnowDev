@@ -334,6 +334,22 @@ Nothing moves behind the screens: the background is still (the page colour, the 
 uses next to no processor. (An animated ink background was tried and taken out: it kept a core busy while a build
 was running.)
 
+It feels like a kiwi too (`renderer/kiwi.js`, and the kiwi feel section of `styles.css`):
+- **Buttons:** a pressed button squashes and wobbles back like jelly.
+- **Story rows:** pressing one splashes kiwi juice out from the cursor.
+- **The sidebar mark:** it rolls under the cursor.
+- **Hero cards:** the slice in a hero card's corner turns when you point at the card.
+- **Notes:** they drop in and squash on landing.
+
+Each of these runs once, when you do something; nothing loops. Sounds go with them, all made in the app with Web Audio,
+with no sound files:
+- a squish when you press a button;
+- a slosh when you change screens or a role starts;
+- a juicy slosh and two seed pops when a role finishes;
+- a squelch when a role ends badly.
+
+Turn the sounds off under Settings, Appearance, **Kiwi sounds**.
+
 Story rows lean towards the cursor on a hard ledge (`renderer/pointer.js`). A running role has a golden strip
 marching along the top of its lane, and a lane that changes state gives a small bounce. With reduced motion turned on
 in Windows nothing animates.

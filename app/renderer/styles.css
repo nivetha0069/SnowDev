@@ -907,3 +907,57 @@ h1[tabindex="-1"]:focus { outline: none; }
       repeating-conic-gradient(from 0deg at 100% 0%, color-mix(in srgb, var(--p-500) 9%, transparent) 0 0.6deg, transparent 0.6deg 6deg);
   }
 }
+
+/* ==== kiwi feel =======================================================================================================
+   Squishy and sloshy, and only when you do something: renderer/kiwi.js puts each class on for one run (and plays the
+   sound with it). Nothing here loops, so an idle kiwistack stays still. Reduced motion turns all of it off (the rule
+   near the toasts). */
+
+/* a pressed button squashes like a soft kiwi; let go and it wobbles back like jelly */
+.btn:active:not(:disabled) { transform: translateY(4px) scale(1.06, 0.9); }
+.kiwi-jelly { animation: kiwi-jelly 0.55s cubic-bezier(0.3, 0.7, 0.4, 1); }
+@keyframes kiwi-jelly {
+  0% { transform: scale(1.08, 0.86); }
+  30% { transform: scale(0.93, 1.08); }
+  55% { transform: scale(1.04, 0.96); }
+  75% { transform: scale(0.99, 1.02); }
+  100% { transform: none; }
+}
+
+/* a story row: a splash of kiwi juice from where you pressed */
+.run-row { position: relative; overflow: hidden; isolation: isolate; }
+.run-row.kiwi-splash::after {
+  content: ""; position: absolute; left: var(--sx, 50%); top: var(--sy, 50%); width: 60px; height: 60px; margin: -30px 0 0 -30px;
+  border-radius: 50%; pointer-events: none; z-index: -1;
+  background: radial-gradient(circle, color-mix(in srgb, var(--lime) 70%, transparent) 0 30%, color-mix(in srgb, var(--p-300) 45%, transparent) 55%, transparent 70%);
+  animation: kiwi-splash 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+@keyframes kiwi-splash { from { transform: scale(0.2); opacity: 1; } to { transform: scale(14); opacity: 0; } }
+
+/* the mark rolls a little under the cursor, like a slice nudged on a plate */
+.brand-mark { transition: transform 0.6s cubic-bezier(0.3, 1.8, 0.4, 1); cursor: pointer; }
+.brand-mark:hover { transform: rotate(-14deg) scale(1.06); }
+
+/* the slice in a hero card's corner turns and swells when the cursor comes in, and settles back with a slosh */
+.card.next::before, .card.summary::before { transition: transform 1.1s cubic-bezier(0.25, 1.6, 0.4, 1); }
+.card.next:hover::before, .card.summary:hover::before { transform: rotate(48deg) scale(1.08); }
+
+/* a role that changes state: its lane wobbles like jelly, its label pops like a seed */
+.lane[data-flash] { animation: kiwi-lane 0.65s cubic-bezier(0.3, 0.7, 0.4, 1); }
+@keyframes kiwi-lane {
+  0% { transform: scale(1.015, 0.975); }
+  35% { transform: scale(0.99, 1.015); }
+  65% { transform: scale(1.005, 0.995); }
+  100% { transform: none; }
+}
+.lane[data-flash] .lane-title .chip { animation: kiwi-seed 0.55s cubic-bezier(0.2, 2.2, 0.4, 1); }
+@keyframes kiwi-seed { from { transform: scale(0.4) rotate(-12deg); } }
+
+/* notes in the corner drop in and squash on landing */
+.toast { animation: kiwi-drop 0.6s cubic-bezier(0.3, 0.7, 0.4, 1); }
+@keyframes kiwi-drop {
+  0% { opacity: 0; transform: translateY(-14px) scale(0.9, 1.1); }
+  45% { opacity: 1; transform: translateY(0) scale(1.08, 0.9); }
+  70% { transform: scale(0.97, 1.04); }
+  100% { transform: none; }
+}

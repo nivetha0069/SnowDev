@@ -2,6 +2,7 @@
 import { api } from '../api.js';
 import { actionButton, h, msg, title, toast } from '../dom.js';
 import { state } from '../state.js';
+import { setSounds, soundsOn } from '../kiwi.js';
 import { signInsCard } from './sign-ins.js';
 import { CHECKERS, ROLE_INFO, agentName, agentOption } from '../words.js';
 
@@ -78,6 +79,8 @@ export async function viewSettings(page) {
   const info = state.info;
   const themes = [['system', 'Same as Windows'], ['light', 'Light'], ['dark', 'Dark']];
   const themeStatus = h('div');
+  const sounds = h('input', { type: 'checkbox', checked: soundsOn(), id: 'sound-toggle' });
+  sounds.addEventListener('change', () => setSounds(sounds.checked));
   page.append(h('div.card',
     h('h2', 'Appearance'),
     h('div.choices', { role: 'radiogroup', 'aria-label': 'Theme' }, themes.map(([id, label]) => {
@@ -88,8 +91,11 @@ export async function viewSettings(page) {
       });
       return h('label.choice', { for: `theme-${id}`, 'data-theme': id }, input, h('span.swatch', { 'aria-hidden': 'true' }), h('span', label));
     })),
-    h('p.muted.small', 'Dark is black with deep purple; light is white with deep purple. "Same as Windows" follows the colour mode in Windows settings.'),
-    themeStatus));
+    h('p.muted.small', 'Dark is seed black with kiwi greens; light is kiwi-core cream with kiwi greens. "Same as Windows" follows the colour mode in Windows settings.'),
+    themeStatus,
+    h('label.toggle', { for: 'sound-toggle' }, sounds, h('span',
+      h('strong', 'Kiwi sounds'),
+      h('span.field-help', 'A squish when you press a button, a slosh when you change screens or a role starts, a juicy pop when a role finishes and a squelch when one ends badly. Saved on this computer.')))));
 
   // Windows notifications for a role that ends while kiwistack is in the background (main.mjs).
   const notify = h('input', { type: 'checkbox', checked: info.notifications !== false, id: 'notify-toggle' });
